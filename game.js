@@ -1134,10 +1134,11 @@
     if (emerge) updateEmerge(dt);
     if (L.vines.length) updateVines(dt, now / 1000);
 
-    // which door are we standing in front of?
+    // which door are we in front of? Standing at it, or anywhere in front of it in mid-air (then ↑
+    // goes in instead of the double jump). The door is 118px tall, standing on its floor.
     const cx = me.x + me.w / 2;
     const feet = me.y + me.h;
-    const near = (me.ground && !busy) ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4 && Math.abs(feet - d.floor) < 4) || null : null;
+    const near = !busy && !me.swing ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4 && feet > d.floor - 118 && feet < d.floor + 4) || null : null;
     if (near !== L.near) {
       if (L.near) L.near.el.classList.remove('near');
       if (near) near.el.classList.add('near');
