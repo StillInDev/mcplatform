@@ -1614,9 +1614,11 @@
     gap0: 300, gapMin: 105,              // radius of the way through
     density0: 0.35, density1: 1,         // how full a wall is
     hardAt: 70000,                       // distance at which it's as hard as it gets (700 m)
-    cell: 175, r: 64, ninjaR: 24,
+    cell: 210, r: 96, ninjaR: 24,
+    // threading a gold ring: a burst of speed (stacking, easing off) and points that grow with a combo
+    ringBoost: 0.4, boostMax: 1.0, boostDecay: 0.9, ringBonus: 25, comboMax: 5,
     acc: 3400, max: 720, drag: 5, follow: 0.15,
-    tiers: [80, 220, 420, 700]           // metres needed for launch 2, 3, 4 and 5
+    tiers: [100, 280, 520, 850]          // score needed for launch 2, 3, 4 and 5
   };
   let fallG = null, warpIn = null, fallCv = null, fctx = null, fdpr = 1;
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -1698,7 +1700,8 @@
       fctx = fallCv.getContext('2d');
       addEventListener('resize', () => fallG && fallSize());
     }
-    fallG = { t: 0, dist: 0, x: 0, y: 0, vx: 0, vy: 0, H: 600, waves: [], stars: [], rings: [], gx: 0, gy: 0, crash: null, sy: 1 };
+    fallG = { t: 0, dist: 0, x: 0, y: 0, vx: 0, vy: 0, H: 600, waves: [], stars: [], rings: [], gx: 0, gy: 0, crash: null, sy: 1,
+              boost: 0, bonus: 0, combo: 0, ringsHit: 0, pops: [], flashes: [] };
     fallSize();
     const G = fallG;
     for (let i = 0; i < 160; i++) G.stars.push({ x: rand(-1.4, 1.4) * FG.W, y: rand(-1.4, 1.4) * G.H, z: rand(60, FG.far), c: Math.random() < 0.3 ? 1 : 0 });
@@ -1713,7 +1716,7 @@
     const gapR = lerp(FG.gap0, FG.gapMin, f), density = lerp(FG.density0, FG.density1, f);
     const speed = lerp(FG.speed0, FG.speedMax, f), spacing = lerp(FG.spacing0, FG.spacingMin, f);
     // the next gap is always within reach of the last one
-    const reach = FG.max * (spacing / speed) * 0.6;
+    const reach = FG.max * (spacing / (speed * (1 + FG.boostMax))) * 0.75;   // reachable even at full boost
     G.gx = clamp(G.gx + rand(-reach, reach), -FG.W / 2 + gapR + 20, FG.W / 2 - gapR - 20);
     G.gy = clamp(G.gy + rand(-reach, reach), -H / 2 + gapR + 20, H / 2 - gapR - 20);
     const shards = [];
@@ -1736,14 +1739,18 @@
       G.crash.t += dt;
       if (G.crash.t > 0.45 && !G.crash.left) {
         G.crash.left = true;
-        const m = G.dist / 100, tier = 1 + FG.tiers.filter(v => m >= v).length;
-        try { sessionStorage.setItem('portal', JSON.stringify({ slug: G.crash.p.slug, tier, m: Math.round(m) })); } catch (e) {}
+        const sc = fallScore(G), tier = 1 + FG.tiers.filter(v => sc >= v).length;
+        try { sessionStorage.setItem('portal', JSON.stringify({ slug: G.crash.p.slug, tier, m: Math.round(G.dist / 100), score: sc })); } catch (e) {}
         fade.classList.remove('off');
         setTimeout(() => { fallCv.hidden = true; fallG = null; location.hash = '#/p/' + G.crash.p.slug; }, 380);
       }
       return;
     }
-    const f = clamp(G.dist / FG.hardAt, 0, 1), speed = lerp(FG.speed0, FG.speedMax, f);
+    G.boost *= Math.exp(-dt / FG.boostDecay);
+    for (const q of G.pops) q.t += dt;
+    for (const q of G.flashes) q.t += dt;
+    G.pops = G.pops.filter(q => q.t < 0.9); G.flashes = G.flashes.filter(q => q.t < 0.5);
+    const f = clamp(G.dist / FG.hardAt, 0, 1), speed = lerp(FG.speed0, FG.speedMax, f) * (1 + G.boost);
     // steering in the plane across the tunnel
     const dx = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
     const dy = ((held(['ArrowDown', 'KeyS']) || touch.d) ? 1 : 0) - ((held(['ArrowUp', 'KeyW', 'Space']) || touch.j) ? 1 : 0);
@@ -1764,6 +1771,15 @@
         for (const s of w.shards) {
           if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s }; break; }
         }
+        // threaded the gold ring? speed burst, points, and the combo climbs; missing it resets the combo
+        if (!G.crash && Math.hypot(G.x - w.gx, G.y - w.gy) < w.gapR - FG.ninjaR * 0.3) {
+          G.combo = Math.min(FG.comboMax, G.combo + 1);
+          const pts = FG.ringBonus * G.combo;
+          G.bonus += pts; G.ringsHit++;
+          G.boost = Math.min(FG.boostMax, G.boost + FG.ringBoost);
+          G.pops.push({ t: 0, text: '+' + pts + (G.combo > 1 ? '  ×' + G.combo : '') });
+          G.flashes.push({ t: 0 });
+        } else if (!G.crash) G.combo = 0;
       }
     }
     G.waves = G.waves.filter(w => w.z > 40);
@@ -1793,7 +1809,7 @@
     }
     // stars, drawn as short streaks toward you
     for (const s of G.stars) {
-      const [x1, y1] = P2(s.x, s.y, s.z), [x0, y0] = P2(s.x, s.y, Math.min(FG.far, s.pz + 120));
+      const [x1, y1] = P2(s.x, s.y, s.z), [x0, y0] = P2(s.x, s.y, Math.min(FG.far, s.pz + 120 * (1 + G.boost * 2.5)));
       const a = Math.min(1, (1 - s.z / FG.far) * 1.3);
       c.strokeStyle = s.c ? `rgba(140, 220, 255, ${a})` : `rgba(255, 255, 255, ${a * 0.8})`;
       c.lineWidth = Math.max(0.8, 2.2 * k(s.z) / base);
@@ -1845,12 +1861,26 @@
     c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#ff4f2e';
     c.fillRect(-bw / 2 - 3, bh * 0.08, bw + 6, bh * 0.15);
     c.restore();
-    // depth, controls, and which colour goes where
+    // a gold burst around you for each ring threaded, and the points floating up
+    for (const q of G.flashes) {
+      const k2 = q.t / 0.5;
+      c.strokeStyle = `rgba(255, 210, 120, ${(1 - k2).toFixed(3)})`; c.lineWidth = 6 * (1 - k2) + 1;
+      c.beginPath(); c.arc(nx, ny, 40 * u * (0.4 + k2 * 2.2), 0, Math.PI * 2); c.stroke();
+    }
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const q of G.pops) {
+      c.fillStyle = `rgba(255, 220, 140, ${Math.min(1, (0.9 - q.t) / 0.3).toFixed(3)})`;
+      c.font = '900 24px Fraunces, Georgia, serif';
+      c.fillText(q.text, nx, ny - 60 * u * 0.6 - q.t * 90);
+    }
+    // score, depth, rings, controls, and which colour goes where
     const m = Math.floor(G.dist / 100);
     c.fillStyle = '#f2ede3'; c.textAlign = 'center'; c.textBaseline = 'top';
-    c.font = '900 34px Fraunces, Georgia, serif'; c.fillText(m + ' m', sw / 2, 18);
+    c.font = '900 34px Fraunces, Georgia, serif'; c.fillText(String(fallScore(G)), sw / 2, 14);
+    c.font = '700 12px "JetBrains Mono", monospace'; c.fillStyle = 'rgba(255,220,140,0.9)';
+    c.fillText(m + ' m  ·  ' + G.ringsHit + ' rings' + (G.combo > 1 ? '  ·  combo ×' + G.combo : '') + (G.boost > 0.05 ? '  ·  boost' : ''), sw / 2, 54);
     c.font = '500 12px "JetBrains Mono", monospace'; c.fillStyle = 'rgba(242,237,227,0.7)';
-    c.fillText('← ↑ ↓ →  steer through the gold rings  ·  a shard sends you to its project  ·  esc to leave', sw / 2, 60);
+    c.fillText('← ↑ ↓ →  thread the gold rings for speed and points  ·  a shard sends you to its project  ·  esc to leave', sw / 2, 74);
     c.textAlign = 'left'; c.textBaseline = 'middle';
     S.projects.forEach((p, i) => {
       const y = sh - 22 - i * 20;
@@ -1859,6 +1889,7 @@
     });
     if (G.crash) { c.fillStyle = `rgba(255,255,255,${Math.min(1, G.crash.t / 0.3)})`; c.fillRect(0, 0, sw, sh); }
   }
+  const fallScore = (G) => Math.floor(G.dist / 100) + G.bonus;   // metres fallen + ring points
   function leaveFall() {
     if (!fallG || fallG.crash) return;
     fallG = null;                              // fade out of the tunnel, then get spat back out of the vortex
@@ -1929,7 +1960,7 @@
   // number of frames, independent of the screen's refresh rate (or a hidden tab).
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
-      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; },
+      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; },
       tick(n = 1, dt = 1 / 60) {
         for (let i = 0; i < n; i++) {
           if (!paused && !busy) { step(dt / 2); step(dt / 2); }
