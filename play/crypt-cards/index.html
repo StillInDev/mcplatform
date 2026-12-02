@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#181425">
+<title>Crypt Cards</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+<script src="../nav.js" defer></script>
+</head>
+<body>
+
+<section class="view on" id="v-home" aria-label="Home">
+  <div class="wrap home">
+    <h1 class="home-title">Crypt Cards</h1>
+    <p class="sub home-goal">Reach a room's gold target then grab its reward.</p>
+    <div class="loadout home-loadout" aria-label="Your loadout">
+      <div class="equip" id="home-equip" aria-label="Equipped powers"></div>
+      <button class="avatar" id="home-avatar" type="button" aria-label="Your hero"></button>
+      <div class="hname" id="home-name"></div>
+      <p class="home-tip">Tap here to change your hero and powers.</p>
+      <div class="lo-info" id="home-info" role="status" aria-live="polite"></div>
+    </div>
+    <button class="btn go playbtn" id="b-play" type="button">Play</button>
+    <p class="home-progress" id="home-progress" aria-live="off"></p>
+  </div>
+</section>
+
+<section class="view" id="v-menu" aria-label="Dungeon map">
+  <div class="wrap">
+    <div class="top">
+      <h2>Adventure</h2>
+      <button class="btn" id="b-home" type="button">Home</button>
+    </div>
+    <p class="sub oneline">Reach a room's gold target then grab its reward.</p>
+    <div class="areatabs" id="areatabs" role="tablist" aria-label="Areas"></div>
+    <div class="mapwrap" role="group" aria-label="Dungeon map"><div class="map" id="map"></div></div>
+    <details>
+      <summary>How it plays</summary>
+      <ul>
+        <li>Swipe (or tap a neighbouring card, or use the arrow keys) to step onto an adjacent card. You use up that card. The cards behind you slide forward to fill the gap, and a new card drops in at the far edge of that row or column. Leave a corner and the cards along the edge behind it shift into the corner instead, with the new card appearing at the far end of that edge. Step into the middle square and the board turns clockwise instead: the card before your old square (going clockwise) slides into it, and the new card appears where that card was.</li>
+        <li>Monsters and traps cost you health equal to their number. A spike trap only hurts you if you step onto it from a side with an arrow; its arrows turn clockwise every turn. Poison hurts 1 health a turn but never kills. A sword lets you attack a monster instead: if it dies, you take its place.</li>
+        <li>A chest costs a turn to open and leaves an item behind. Tapping your sword sells it for gold equal to its power. You can only hold one weapon, and picking up another replaces it, which also costs a turn.</li>
+        <li>Weapons come in fire and ice. A fire weapon cannot hurt fire monsters and hits ice monsters for double, and the other way round. An ice weapon freezes a monster it hits but does not kill: a frozen monster cannot be hit, so you swap places with it instead. Ninja stars hit only your row or column. With a bow in hand, tap any monster to shoot it; the shock jumps to monsters touching it. The scythe sweeps the target and the two squares beside it. Wands hit like a sword, but pierce: power left over after a monster carries on down the row or column into the monsters behind it. They follow the same fire and ice rules. Every monster also has a trick of its own; press and hold a card to read it. The Phoenix can only be worn down to 1 health. Step on it with no weapon, or hit it with an ice weapon, to kill it.</li>
+        <li>Press and hold any card, your hero, or a power to see what it does.</li>
+        <li>The chip above each neighbouring card shows what stepping there would do. A red skull means it would kill you.</li>
+        <li>Coins and gems are your score. Reach the room's target and a locked reward card (a symbol behind iron bars) drops onto the board. Step on it to unlock a hero, a power or the next rooms. A room opens once any room leading to it is cleared. Beat the boss at the bottom of an area for the key to the next one. Some side rooms are dead ends, but they always hold a hero or a power.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Card guide</summary>
+      <div class="legend" id="legend"></div>
+    </details>
+    <p class="fine">A fan remake of the card-grid dungeon idea with original pixel art. Levels are plain data, so the editor can add as many as you like. <button class="linkbtn" id="b-edit" type="button">Open the level editor</button></p>
+  </div>
+</section>
+
+<section class="play" id="v-play" aria-label="Game">
+  <div class="bar">
+    <button class="btn" id="b-back" type="button">Levels</button>
+    <div class="ttl" id="p-title"></div>
+    <button class="btn gear" id="b-set" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 0h1v1h-1zM5 0h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM0 3h1v1h-1zM1 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM8 4h1v1h-1zM0 5h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM8 5h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM3 8h1v1h-1zM5 8h1v1h-1z"/></svg></button>
+    <button class="btn" id="b-restart" type="button">Restart</button>
+  </div>
+  <div class="hud">
+    <div class="stat"><div class="k">Health</div><div class="v"><span id="h-hp">0</span><span class="status" id="h-status"></span></div><div class="hpbar"><i id="h-bar"></i></div></div>
+    <div class="stat gold"><div class="k">Gold</div><div class="v" id="h-gold">0</div></div>
+    <div class="stat best"><div class="k">Best</div><div class="v" id="h-best">0</div></div>
+  </div>
+  <div class="powers" id="powerbar"></div>
+  <div class="stage" id="stage"><div class="board" id="board"></div></div>
+  <div class="sellbar" id="h-gear"></div>
+  <div class="hint" id="p-hint">Swipe on the board, or tap a card next to your hero.</div>
+</section>
+
+<section class="view" id="v-edit" aria-label="Level editor">
+  <div class="wrap">
+    <div class="top">
+      <div><h2>Level editor</h2><p class="sub">Each level is a grid size, a target score and card odds. Changes save in this browser.</p></div>
+      <button class="btn" id="e-done" type="button">Done</button>
+    </div>
+    <div class="tabs" id="e-tabs" role="tablist"></div>
+    <div class="form" id="e-form"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn go" id="e-play" type="button">Play this level</button>
+      <button class="btn" id="e-add" type="button">Add a harder level</button>
+      <button class="btn" id="e-dup" type="button">Duplicate</button>
+      <button class="btn bad" id="e-del" type="button">Delete</button>
+    </div>
+    <label class="check"><input type="checkbox" id="e-all"> Unlock every level, for testing</label>
+    <div class="section">
+      <h2>Level data</h2>
+      <p class="sub">Copy this to keep your levels somewhere safe, or paste a list here to load it.</p>
+      <textarea id="e-json" spellcheck="false" aria-label="Level data as JSON"></textarea>
+      <div class="row">
+        <button class="btn" id="e-apply" type="button">Load pasted data</button>
+        <button class="btn" id="e-copy" type="button">Copy</button>
+        <button class="btn bad" id="e-reset" type="button">Reset to the starter levels</button>
+      </div>
+      <div class="msg" id="e-msg" role="status"></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-hero" aria-label="Hero and powers">
+  <div class="wrap">
+    <div class="top">
+      <div><h2>Hero &amp; powers</h2></div>
+      <div class="top-r">
+        <span class="purse" id="hp-purse" title="Gold banked from your runs. Spend it on power upgrades."></span>
+        <button class="btn" id="hp-done" type="button">Done</button>
+      </div>
+    </div>
+    <p class="sub hp-sub" id="hp-sub"></p>
+    <div class="loadout" aria-label="Your loadout">
+      <div class="equip" id="hp-equip" aria-label="Equipped powers"></div>
+      <button class="avatar" id="hp-avatar" type="button" aria-label="Your hero"></button>
+      <div class="hname" id="hp-name"></div>
+      <div class="hstat" id="hp-stat"></div>
+      <div class="lo-info" id="hp-info" role="status" aria-live="polite"></div>
+    </div>
+    <div class="pager-head">
+      <button class="btn quiet pg-arrow" id="hp-prev" type="button" aria-label="Previous page">&lsaquo;</button>
+      <div class="pg-tabs" role="tablist">
+        <button class="pg-tab" id="hp-tab-0" type="button" role="tab">Heroes</button>
+        <button class="pg-tab" id="hp-tab-1" type="button" role="tab">Powers <span class="slots" id="hp-slots"></span></button>
+      </div>
+      <button class="btn quiet pg-arrow" id="hp-next" type="button" aria-label="Next page">&rsaquo;</button>
+    </div>
+    <div class="pager" id="hp-pager">
+      <div class="page" id="hp-heroes" role="tabpanel" aria-labelledby="hp-tab-0"></div>
+      <div class="page" id="hp-powers" role="tabpanel" aria-labelledby="hp-tab-1"></div>
+    </div>
+    <p class="pg-hint">Swipe to switch. Tap a hero or power for details and upgrades. Double tap to equip it.</p>
+  </div>
+</section>
+
+<div class="over" id="over" role="dialog" aria-modal="true" aria-labelledby="o-title">
+  <div class="sheet">
+    <h2 id="o-title">You fell</h2>
+    <div class="big" id="o-score">0</div>
+    <div class="sub" style="margin:0 auto" id="o-sub"></div>
+    <div class="note" id="o-note"></div>
+    <div class="row">
+      <button class="btn go" id="o-again" type="button">Try again</button>
+      <button class="btn" id="o-menu" type="button">Map</button>
+    </div>
+  </div>
+</div>
+<div class="over" id="leave" role="alertdialog" aria-modal="true" aria-labelledby="l-title" aria-describedby="l-note">
+  <div class="sheet">
+    <h2 id="l-title">Leave this run?</h2>
+    <div class="note" id="l-note"></div>
+    <div class="row">
+      <button class="btn go" id="l-stay" type="button">Keep playing</button>
+      <button class="btn quiet" id="l-go" type="button">Leave and lose it</button>
+    </div>
+  </div>
+</div>
+<div class="over" id="skip" role="dialog" aria-modal="true" aria-labelledby="s-title" aria-describedby="s-note">
+  <div class="sheet">
+    <h2 id="s-title">New room unlocked!</h2>
+    <div class="note" id="s-note"></div>
+    <div class="row">
+      <button class="btn go" id="s-map" type="button">Skip to map</button>
+      <button class="btn quiet" id="s-stay" type="button">Keep playing</button>
+    </div>
+  </div>
+</div>
+<div class="over" id="settings" role="dialog" aria-modal="true" aria-labelledby="set-title">
+  <div class="sheet setsheet">
+    <h2 id="set-title">Settings</h2>
+    <label class="opt"><input type="checkbox" id="set-nums"><span><b>Damage numbers</b><small>Show gold, healing and damage as numbers over the cards, so you can see every hit in a turn.</small></span></label>
+    <label class="opt"><input type="checkbox" id="set-calm"><span><b>Reduce motion</b><small>Turn off bobbing, shaking and effect animations.</small></span></label>
+    <details class="howto"><summary>How to play</summary><ul id="set-howto"></ul></details>
+    <button class="btn go" id="set-close" type="button">Done</button>
+  </div>
+</div>
+<div class="info" id="info" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="js/sprites.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Projects</title>
+  <meta name="description" content="A portfolio you can play: jump across the words and walk into doors to see each project." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,700;9..144,900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="viewport">
+    <div id="world"></div>
+    <div id="below"></div>
+  </div>
+
+  <header id="hud">
+    <div id="hud-title"></div>
+    <button id="list-btn" type="button">list view</button>
+  </header>
+
+  <div id="touch" aria-hidden="true">
+    <div class="pad">
+      <button data-k="l">◀</button>
+      <button data-k="r">▶</button>
+    </div>
+    <div class="pad">
+      <button data-k="d">▼</button>
+      <button data-k="j">▲</button>
+    </div>
+  </div>
+
+  <div id="list" hidden>
+    <div class="list-inner">
+      <button id="list-close" type="button">back to the game ✕</button>
+      <h1 id="list-name"></h1>
+      <ul id="list-items"></ul>
+    </div>
+  </div>
+
+  <div id="fall" hidden></div>
+
+  <div id="fade"></div>
+
+  <noscript><p style="padding:2rem;font-family:sans-serif">This portfolio is a small game and needs JavaScript. You can still see the project list in projects.js.</p></noscript>
+
+  <script src="projects.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

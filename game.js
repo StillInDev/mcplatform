@@ -1,0 +1,630 @@
+// Platformer portfolio: every word (.word) and image (.pic) on the page is a one-way platform.
+(() => {
+  const S = window.SITE;
+  const H = 900;          // world height in px (the page scales to fit the screen)
+  const GROUND = 820;     // y of the floor
+  const P = { acc: 3000, air: 2100, fric: 2800, max: 340, g: 2400, jump: 900, fall: 1150, coyote: 0.1, buffer: 0.13,
+              slide: 60,        // wall-cling slide speed (px/s)
+              wj: 1150,         // wall-jump launch speed
+              wjLock: 0.18,     // seconds of reduced steering after a wall jump
+              sweep: 1.2,       // seconds for the aim line to go 0° → 60° → 0°
+              aimMax: 60,       // widest aim angle (degrees above horizontal)
+              grace: 0.14 };    // keep clinging this long after letting go, so you can switch arrows
+
+  const world = document.getElementById('world');
+  const below = document.getElementById('below');
+  const hudTitle = document.getElementById('hud-title');
+  const fade = document.getElementById('fade');
+
+  let L = null;                 // current level: { width, doors, near }
+  let root = null;              // the level's own layer (the two looped copies are clones of it)
+  let platforms = [];
+  let cam = 0, scale = 1, offY = 0;
+  let lastSlug = null, busy = false, paused = false;
+  try { lastSlug = sessionStorage.getItem('lastSlug'); } catch (e) {}
+  const me = { x: 60, y: 0, w: 26, h: 34, vx: 0, vy: 0, ground: false, coyote: 0, buffer: 0, face: 1, drop: 0, on: null, sx: 1, sy: 1, el: null,
+               wall: 0, cling: 0, aimT: 0, lock: 0, wj: false };   // wall: +1 wall on the right, -1 on the left
+  let solids = [];   // room screenshots: solid boxes you can stand on and cling to
+  let holes = [];    // hub paintings: touch one and you dive in
+  let dive = null, fall = null;
+  const viewport = document.getElementById('viewport');
+  const fallEl = document.getElementById('fall');
+  let aimEl = null, aimLine = null;
+  const keys = {}, touch = {};
+
+  // ---------- helpers for building levels ----------
+  const mk = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const right = (e) => e.offsetLeft + e.offsetWidth;
+  const initials = (s) => s.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+
+  // Text block. Each word becomes its own platform. Use `bottom` instead of `y` to
+  // anchor a paragraph to its last line so it always starts near the floor.
+  function text(o) {
+    const b = mk('div', 'block ' + (o.cls || ''), root);
+    b.style.left = o.x + 'px';
+    b.style.fontSize = o.size + 'px';
+    if (o.bottom != null) b.style.bottom = (H - o.bottom) + 'px'; else b.style.top = o.y + 'px';
+    if (o.w) b.style.width = o.w + 'px'; else b.style.whiteSpace = 'nowrap';
+    if (o.lh) b.style.lineHeight = o.lh;
+    if (o.color) b.style.color = o.color;
+    String(o.text).split(/\s+/).filter(Boolean).forEach((w, i) => {
+      if (i) b.appendChild(document.createTextNode(' '));
+      mk('span', o.solid === false ? '' : 'word', b).textContent = w;
+    });
+    return b;
+  }
+
+  function pic(o) {
+    const b = mk('div', 'block pic ' + (o.cls || ''), root);
+    Object.assign(b.style, { left: o.x + 'px', top: o.y + 'px', width: o.w + 'px', height: o.h + 'px' });
+    if (o.src) {
+      const im = mk('img', '', b); im.src = o.src; im.alt = o.alt || ''; im.draggable = false;
+    } else {
+      const f = mk('div', 'fallback', b); f.style.backgroundColor = o.color; f.textContent = initials(o.alt || '?');
+    }
+    return b;
+  }
+
+  function door(o) {
+    const d = mk('div', 'door', root);
+    d.style.left = o.x + 'px';
+    if (o.color) d.style.setProperty('--door', o.color);
+    mk('div', 'label', d).textContent = o.label;
+    mk('div', 'knob', d);
+    mk('div', 'prompt', d).textContent = '↑';
+    L.doors.push({ x: o.x, w: 76, el: d, go: o.go, slug: o.slug });
+    return d;
+  }
+
+  // ---------- the hub ----------
+  function buildHub() {
+    const n = S.projects.length;
+
+    ['← →  move', 'space  jump', '↓  drop down', 'jump into a painting'].forEach((t, i) =>
+      text({ x: 36, y: 610 + i * 26, size: 14, cls: 'mono ghost', solid: false, text: t }));
+
+    const tag = text({ x: 250, bottom: 760, w: 440, size: 28, lh: 2.35, cls: 'para', text: S.tagline });
+    const name = text({ x: 150, y: 0, size: 96, cls: 'display', text: S.name });
+    name.style.top = (tag.offsetTop - 150) + 'px';
+
+    text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
+
+    // each slot: [tags / name / description][painting], then a wide gap so the next title isn't read as this painting's
+    const START = 980, GAP = 1020;
+    S.projects.forEach((p, i) => {
+      const x = START + i * GAP;
+      // in front of the painting: tags, name, and a one-line description whose words climb like a ladder
+      const short = p.short || (p.blurb || '').split(/(?<=\.)\s/)[0];
+      const desc = text({ x, bottom: 768, w: 330, size: 21, lh: 2.3, cls: 'para', text: short });
+      const title = text({ x, y: 0, w: 340, size: 54, cls: 'display', color: p.color, text: p.title });
+      title.style.top = (desc.offsetTop - title.offsetHeight - 6) + 'px';
+      text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
+      // phone-shaped projects hang as tall paintings; all paintings share a bottom edge at y=740
+      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
+      const px = x + 400 + (250 - pw) / 2;
+      const art = pic({ x: px, y: 740 - ph, w: pw, h: ph, src: p.image, color: p.color, alt: p.title, cls: 'painting' });
+      art.style.setProperty('--c', p.color);
+      L.art.set(art, { slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
+      text({ x: px + pw / 2 - 30, y: 752, size: 13, cls: 'mono ghost', solid: false, text: 'jump in' });
+    });
+
+    const endX = START + n * GAP;
+    text({ x: endX, y: 650, size: 44, cls: 'outline', text: 'more soon.' });
+    L.width = endX + 500;
+    L.label = `${n} projects  ·  keep walking  →`;
+
+    for (const [el, info] of L.art) if (info.slug === lastSlug) return el.offsetLeft + el.offsetWidth / 2 - me.w / 2;
+    return 80;
+  }
+
+  // ---------- a project room ----------
+  function buildRoom(p) {
+    // front doors: back to the hub, and (if there's a live build) a copy of the far door so you can play right away
+    const liveDoor = (x) => door({ x, label: p.verb ? p.verb + ' ↗' : 'visit site ↗', color: p.color, go: () => { window.location.href = p.url; } });
+    door({ x: 40, label: '← all projects', go: () => { location.hash = '#/'; } });
+    if (p.url) liveDoor(150);
+    const tx = p.url ? 270 : 220;
+
+    // tags, then the project name, stacked above the description (whose last line sits near the floor)
+    const desc = text({ x: tx, bottom: 762, w: 700, size: 27, lh: 2.3, cls: 'para', text: p.blurb });
+    const title = text({ x: tx, y: 0, size: 110, cls: 'display', color: p.color, text: p.title });
+    title.style.top = (desc.offsetTop - title.offsetHeight - 4) + 'px';
+    text({ x: tx + 2, y: title.offsetTop - 26, size: 17, cls: 'mono', text: [p.year, ...(p.tags || [])].join(' · ') });
+
+    // Screenshots are solid blocks (stand on top, cling to the sides). They hang high enough
+    // that you can always walk underneath, and the gaps between them are wall-jump shafts.
+    const picX = Math.max(right(desc), right(title)) + 110;
+    const main = p.portrait ? { w: 210, h: 420, y: 300 } : { w: 440, h: 254, y: 470 };
+    text({ x: picX, y: main.y - 30, size: 15, cls: 'mono ghost', solid: false, text: 'screenshot ↓' });
+    text({ x: picX - 250, y: 250, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
+    const img = pic({ x: picX, y: main.y, w: main.w, h: main.h, src: p.image, color: p.color, alt: p.title, cls: 'solid' });
+
+    let end = right(img);
+    (p.shots || []).forEach((s, i) => {
+      const w = s.portrait ? 150 : 340, h = s.portrait ? 290 : 212;
+      const top = i % 2 ? 360 : 460;
+      const sx = end + 120;
+      text({ x: sx, y: top - 28, size: 13, cls: 'mono ghost', solid: false, text: s.cap });
+      pic({ x: sx, y: top, w, h, src: s.src, color: p.color, alt: s.cap, cls: 'solid' });
+      end = sx + w;
+    });
+    if (p.url) {
+      text({ x: end + 70, y: 440, size: 110, cls: 'outline', text: (p.verb || 'visit').toUpperCase() });
+      liveDoor(end + 160);
+      end += 420;
+    }
+    L.width = end + 260;
+    L.label = `${p.title}  ·  ${p.url ? 'the ↗ doors open the live site' : 'back door is on the left'}`;
+    return 120;   // between the two front doors, not inside either
+  }
+
+  // ---------- loading / routing ----------
+  const currentProject = () => {
+    const m = location.hash.match(/^#\/p\/([\w-]+)/);
+    return m ? S.projects.find(p => p.slug === m[1]) : null;
+  };
+
+  function load() {
+    const p = currentProject();
+    document.documentElement.style.setProperty('--accent', p ? p.color : S.accent);
+    world.innerHTML = '';
+    dive = null; fall = null;
+    fallEl.hidden = true; fallEl.innerHTML = '';
+    viewport.classList.remove('blur');
+    root = mk('div', 'layer', world);
+    L = { doors: [], art: new Map(), width: 2000, near: null, label: '' };
+
+    const spawn = p ? buildRoom(p) : buildHub();
+    L.width = Math.max(L.width, 2400);
+    root.style.width = L.width + 'px';
+
+    const g = mk('div', 'ground', root);
+    g.style.left = '0'; g.style.width = L.width + 'px';
+    for (let x = 0; x < L.width - 600; x += 1400) {
+      const s = mk('span', '', g); s.style.left = (x + 40) + 'px'; s.textContent = L.label;
+    }
+
+    // The world loops: draw a copy of the level on each side so you never see an edge.
+    for (const side of [-1, 1]) {
+      const copy = root.cloneNode(true);
+      copy.style.left = side * L.width + 'px';
+      copy.setAttribute('aria-hidden', 'true');
+      world.appendChild(copy);
+    }
+
+    me.el = mk('div', '', world); me.el.id = 'player';
+    me.el.innerHTML = '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div>';
+    Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false });
+
+    // aim wedge shown while clinging: 0° (flat) to 60° (steep), narrow end at the ninja
+    const R = 92, t = P.aimMax * Math.PI / 180;
+    aimEl = mk('div', '', world); aimEl.id = 'aim';
+    aimEl.innerHTML = `<svg width="1" height="1" overflow="visible">
+      <path class="wedge" d="M0 0 L${R} 0 A${R} ${R} 0 0 0 ${(R * Math.cos(t)).toFixed(1)} ${(-R * Math.sin(t)).toFixed(1)} Z"/>
+      <g class="needle"><line x1="0" y1="0" x2="${R + 8}" y2="0"/><circle cx="${R + 8}" cy="0" r="4"/></g></svg>`;
+    aimLine = aimEl.querySelector('.needle');
+
+    hudTitle.innerHTML = '';
+    hudTitle.append(S.name + ' / ');
+    const s = mk('span', '', hudTitle); s.textContent = p ? p.title.toLowerCase() : 'projects';
+    document.title = p ? `${p.title} · ${S.name}` : `${S.name} · projects`;
+
+    collect();
+    resize();
+    cam = camTarget();
+    if (p) lastSlug = p.slug;
+    busy = false;
+    requestAnimationFrame(() => fade.classList.add('off'));
+  }
+
+  // Work out where every word/image sits in world coordinates.
+  function worldPos(e) { let x = 0, y = 0; while (e && e !== world) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return { x, y }; }
+  function collect() {
+    // paintings are not platforms: they're holes you dive into
+    platforms = [...root.querySelectorAll('.word, .pic:not(.painting)')].map(e => {
+      const { x, y } = worldPos(e), isWord = e.classList.contains('word'), h = e.offsetHeight;
+      return { el: e, x: x + (isWord ? 2 : 0), w: e.offsetWidth - (isWord ? 4 : 0), y: y + (isWord ? Math.round(h * 0.22) : 0),
+               h, solid: e.classList.contains('solid') };
+    });
+    solids = platforms.filter(p => p.solid);
+    holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug }));
+  }
+
+  // ---------- diving into a painting ----------
+  // The camera zooms in on the painting, the ninja hops up over the frame's lip and drops
+  // down into the canvas, the canvas ripples and the screen blurs, then the fall room opens.
+  const DIVE = { hop: 0.38, sink: 0.5, ripple: 0.5, blur: 0.72, end: 1.0, zoom: 2.3 };
+  const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  function startDive(h) {
+    if (busy) return;
+    busy = true;
+    lastSlug = h.slug;
+    try { sessionStorage.setItem('lastSlug', h.slug); } catch (e) {}   // so Back from a live game returns you here
+    dive = { h, t: 0, x0: me.x, y0: me.y, rippled: false, blurred: false };
+    me.vx = me.vy = 0; me.cling = 0; me.wall = 0;
+  }
+  function updateDive(dt) {
+    const d = dive, h = d.h;
+    d.t += dt;
+    const cx = h.x + h.w / 2 - me.w / 2, lip = h.y - me.h - 46, mid = h.y + h.h * 0.5 - me.h / 2;
+    let x, y, s = 1;
+    if (d.t < DIVE.hop) {                       // arc up and over the top edge of the frame
+      const p = ease(d.t / DIVE.hop);
+      x = d.x0 + (cx - d.x0) * p;
+      y = d.y0 + (lip - d.y0) * p - Math.sin(Math.PI * p) * 40;
+      me.face = Math.sign(cx - d.x0) || me.face;
+    } else {                                    // drop down into the canvas, shrinking into the distance
+      const q = Math.min(1, (d.t - DIVE.hop) / DIVE.sink);
+      x = cx; y = lip + (mid - lip) * q * q; s = 1 - 0.8 * q * q;
+    }
+    me.x = x; me.y = y;
+    me.sx = me.sy = s;
+    me.el.style.opacity = d.t < DIVE.hop ? 1 : Math.max(0, 1 - (d.t - DIVE.hop) / DIVE.sink);
+    if (!d.rippled && d.t > DIVE.ripple) { d.rippled = true; h.el.classList.add('ripple'); }
+    if (!d.blurred && d.t > DIVE.blur) { d.blurred = true; viewport.classList.add('blur'); fade.classList.remove('off'); }
+    if (d.t > DIVE.end) { dive = null; startFall(S.projects.find(p => p.slug === h.slug)); }
+  }
+
+  // ---------- the fall room, in 3rd person ----------
+  // We look down a square shaft from just above the ninja. The camera follows him the whole way,
+  // so he stays centred while the shaft's rings stream past (near ones slide more than far ones)
+  // and the PLAY | INFO floor grows from a dot until it fills the view. 5 seconds, then you land.
+  const FALL = { time: 3, W: 560, view: 620, near: 150, depth: 3200, ring: 240, acc: 1500, max: 330, drag: 4 };
+  function startFall(p) {
+    fallEl.innerHTML = '';
+    fallEl.style.setProperty('--c', p.color);
+    const scene = mk('div', 'fall-scene', fallEl);
+    const world3 = mk('div', 'fall-world', scene);      // origin at screen centre
+    const rings = [];
+    for (let i = 0; i < Math.ceil(FALL.depth / FALL.ring) + 2; i++) rings.push(mk('div', 'ring' + (i % 4 ? '' : ' hot'), world3));
+    const floor = mk('div', 'fall-floor', world3);
+    const pads = [];
+    if (p.url) pads.push({ kind: 'play', label: (p.verb || 'visit').toUpperCase() + ' ↗' });
+    pads.push({ kind: 'info', label: 'INFO' });
+    pads.forEach(pd => { pd.el = mk('div', 'pad ' + pd.kind, floor); pd.el.textContent = pd.label; });
+    const shadow = mk('div', 'shadow', world3);
+    const ninja = mk('div', 'ninja back', world3);
+    ninja.innerHTML = '<div class="bod"></div><div class="scarf"></div>';
+    const hud = mk('div', 'fall-hud', fallEl);
+    mk('div', 'fall-title', hud).textContent = p.title;
+    mk('div', 'fall-hint', hud).textContent = '← → steer';
+    const bar = mk('div', 'fall-depth', fallEl);
+    fall = { p, pads, rings, floor, shadow, ninja, bar, world3, t: 0, x: 0, cam: 0, vx: 0, landed: false };
+    fitFall();
+    fallEl.hidden = false;
+    viewport.classList.remove('blur');
+    updateFall(0);
+    requestAnimationFrame(() => fade.classList.add('off'));
+  }
+  function fitFall() {
+    if (!fall) return;
+    fall.world3.style.transform = `scale(${Math.min(innerWidth, innerHeight) / FALL.view})`;
+  }
+  function updateFall(dt) {
+    const F = fall;
+    if (F.landed) return;
+    F.t = Math.min(FALL.time, F.t + dt);
+    const dir = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
+    if (dir) F.vx += dir * FALL.acc * dt; else F.vx *= Math.max(0, 1 - FALL.drag * dt);
+    F.vx = clamp(F.vx, -FALL.max, FALL.max);
+    const lim = FALL.W / 2 - 34;
+    F.x = clamp(F.x + F.vx * dt, -lim, lim);
+    if (Math.abs(F.x) >= lim) F.vx = 0;
+    F.cam += (F.x - F.cam) * Math.min(1, dt * 7);        // camera follows, with a little lag
+
+    // starts gently and speeds up; D is how far below the camera the floor is
+    const f = F.t / FALL.time, g = 0.55 * f + 0.45 * f * f;
+    const s = FALL.depth * g, D = FALL.near + 40 + FALL.depth * (1 - g);
+    // The camera sits a little above the ninja's line, so he shows 2/5 up from the bottom of the
+    // screen while the shaft's vanishing point stays centred (things lower down by camY * depth scale).
+    const camY = 0.1 * innerHeight / (Math.min(innerWidth, innerHeight) / FALL.view);
+    const place = (el, x, z, extra = '') => { const k = FALL.near / z; el.style.transform = `translate(${(x - F.cam) * k}px, ${camY * k}px) scale(${k})${extra}`; };
+
+    const loop = F.rings.length * FALL.ring;
+    F.rings.forEach((r, i) => {
+      const z = 30 + (((i * FALL.ring - s) % loop) + loop) % loop;
+      if (z >= D) { r.style.opacity = 0; return; }
+      r.style.opacity = clamp(1.25 - z / 2200, 0.06, 1);
+      place(r, 0, z);
+    });
+    place(F.floor, 0, D);
+    F.shadow.style.opacity = 0.1 + 0.6 * f;
+    place(F.shadow, F.x, D);
+    place(F.ninja, F.x, FALL.near, ` rotate(${clamp(F.vx / FALL.max, -1, 1) * 18}deg)`);
+    F.bar.style.transform = `scaleY(${f})`;
+
+    const side = F.pads.length === 1 ? 0 : (F.x < 0 ? 0 : 1);
+    F.pads.forEach((pd, i) => pd.el.classList.toggle('aim', i === side));
+    if (F.t >= FALL.time) {
+      F.landed = true;
+      const pd = F.pads[side];
+      pd.el.classList.add('chosen');
+      F.ninja.classList.add('land');
+      setTimeout(() => {
+        fade.classList.remove('off');
+        setTimeout(() => {
+          if (pd.kind === 'play') window.location.href = F.p.url;
+          else location.hash = '#/p/' + F.p.slug;
+        }, 380);
+      }, 550);
+    }
+  }
+
+  const aimAngle = () => P.aimMax / 2 * (1 - Math.cos(2 * Math.PI * me.aimT / P.sweep));
+
+  function wallJump() {
+    const a = aimAngle() * Math.PI / 180;
+    me.vx = -me.wall * P.wj * Math.cos(a);
+    me.vy = -P.wj * Math.sin(a);
+    me.face = -me.wall;
+    me.cling = 0; me.wall = 0; me.lock = P.wjLock; me.wj = true; me.buffer = 0;
+    me.sx = 0.72; me.sy = 1.32;
+  }
+  // While clinging (holding toward the wall), pressing up launches you off along the aim line.
+  const clinging = () => me.cling > 0 && me.wall !== 0;
+
+  function go(d) {
+    if (busy) return;
+    busy = true;
+    me.el.classList.add('entering');
+    fade.classList.remove('off');
+    setTimeout(d.go, 380);
+  }
+
+  // ---------- input ----------
+  const JUMP = ['Space', 'KeyZ', 'KeyK'], UP = ['ArrowUp', 'KeyW'], ENTER = ['KeyE', 'Enter'], DOWN = ['ArrowDown', 'KeyS'];
+  const GAME_KEYS = [...JUMP, ...UP, ...ENTER, ...DOWN, 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'];
+
+  function pressUp() { if (clinging()) wallJump(); else if (L.near) go(L.near); else me.buffer = P.buffer; }
+  function pressDown() { if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; } }
+
+  addEventListener('keydown', e => {
+    if (paused) { if (e.code === 'Escape') toggleList(false); return; }
+    if (GAME_KEYS.includes(e.code)) e.preventDefault();
+    keys[e.code] = true;
+    if (e.repeat) return;
+    if (JUMP.includes(e.code) || UP.includes(e.code)) pressUp();
+    else if (ENTER.includes(e.code) && L.near) go(L.near);
+    else if (DOWN.includes(e.code)) pressDown();
+  });
+  addEventListener('keyup', e => { keys[e.code] = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+  document.querySelectorAll('#touch button').forEach(b => {
+    const k = b.dataset.k;
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); b.setPointerCapture(e.pointerId); touch[k] = true; b.classList.add('on');
+      if (k === 'j') pressUp();
+      if (k === 'd') pressDown();
+    });
+    const up = () => { touch[k] = false; b.classList.remove('on'); };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  });
+
+  const held = (list) => list.some(k => keys[k]);
+
+  // ---------- physics ----------
+  function step(dt) {
+    const dir = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
+    const jumpHeld = held(JUMP) || held(UP) || touch.j;
+
+    me.lock -= dt;
+    const speedBefore = Math.abs(me.vx);
+    const clinging = me.cling > 0 && me.wall !== 0;
+    if (clinging) me.aimT += dt;
+
+    if (clinging) {
+      me.vx = 0;
+      me.face = -me.wall;                 // look out, away from the wall
+    } else if (dir && me.lock <= 0) {
+      const a = me.ground ? P.acc : P.air;
+      const turning = Math.sign(me.vx) === -dir ? 1.8 : 1;
+      me.vx += dir * a * turning * dt;
+      me.face = dir;
+    } else if (me.ground) {
+      const f = P.fric * dt;
+      me.vx = Math.abs(me.vx) <= f ? 0 : me.vx - Math.sign(me.vx) * f;
+    } else if (me.lock <= 0) {
+      me.vx *= 1 - 1.2 * dt;
+    }
+    // a wall jump can launch you past top speed; ease back down instead of snapping
+    if (me.lock <= 0) {
+      const cap = Math.max(P.max, speedBefore - 1400 * dt);
+      me.vx = clamp(me.vx, -cap, cap);
+    }
+
+    me.coyote = me.ground ? P.coyote : me.coyote - dt;
+    me.buffer -= dt;
+    me.drop -= dt;
+
+    if (me.buffer > 0 && me.coyote > 0) {
+      me.vy = -P.jump; me.buffer = 0; me.coyote = 0; me.ground = false; me.on = null;
+      me.sx = 0.72; me.sy = 1.32;
+    }
+
+    // short hop when you let go early (not for wall jumps: you launched with an arrow, not the jump key)
+    if (me.vy >= 0) me.wj = false;
+    const grav = (me.vy < 0 && !jumpHeld && !me.wj) ? P.g * 2.4 : P.g;
+    me.vy = Math.min(me.vy + grav * dt, clinging ? P.slide : P.fall);
+
+    // walk off one side, come back on the other (the camera shifts with you, so it's seamless)
+    me.x += me.vx * dt;
+    if (me.x < 0) { me.x += L.width; cam += L.width; }
+    else if (me.x >= L.width) { me.x -= L.width; cam -= L.width; }
+
+    // paintings have solid sides
+    const prevX = me.x - me.vx * dt;
+    for (const s of solids) {
+      if (me.y + me.h > s.y + 1 && me.y < s.y + s.h - 1 && me.x + me.w > s.x && me.x < s.x + s.w) {
+        if (prevX + me.w <= s.x + 1) me.x = s.x - me.w;
+        else if (prevX >= s.x + s.w - 1) me.x = s.x + s.w;
+        else me.x = (me.x + me.w / 2 < s.x + s.w / 2) ? s.x - me.w : s.x + s.w;
+        me.vx = 0;
+      }
+    }
+
+    const prevBottom = me.y + me.h, prevTop = me.y;
+    const impact = me.vy;
+    me.y += me.vy * dt;
+    const bottom = me.y + me.h;
+    const wasGround = me.ground;
+    me.ground = false;
+    me.on = null;
+
+    // jumping up into the underside of a painting takes you into it
+    if (me.vy < 0) {
+      for (const s of solids) {
+        if (me.x + me.w > s.x + 2 && me.x < s.x + s.w - 2 && prevTop >= s.y + s.h - 0.5 && me.y < s.y + s.h) {
+          me.y = s.y + s.h; me.vy = 0;
+        }
+      }
+    }
+
+    if (bottom >= GROUND) {
+      me.y = GROUND - me.h; me.vy = 0; me.ground = true;
+    } else if (me.vy >= 0) {
+      let best = null;
+      for (const p of platforms) {
+        if (me.drop > 0 && !p.solid) continue;
+        if (me.x + me.w > p.x + 3 && me.x < p.x + p.w - 3 && prevBottom <= p.y + 0.5 && bottom >= p.y) {
+          if (!best || p.y < best.y) best = p;
+        }
+      }
+      if (best) { me.y = best.y - me.h; me.vy = 0; me.ground = true; me.on = best; }
+    }
+
+    // are we pressed against a painting's side? holding toward it makes us cling
+    me.wall = 0;
+    if (!me.ground) {
+      for (const s of solids) {
+        if (me.y + me.h > s.y + 4 && me.y < s.y + s.h - 4) {
+          if (Math.abs(me.x + me.w - s.x) < 1.5) me.wall = 1;
+          else if (Math.abs(me.x - (s.x + s.w)) < 1.5) me.wall = -1;
+        }
+      }
+    }
+    if (!me.wall) me.cling = 0;
+    else if (dir === me.wall) { if (me.cling <= 0) me.aimT = 0; me.cling = P.grace; }
+    else me.cling -= dt;
+
+    // touching a painting from any side pulls you in
+    for (const h of holes) {
+      if (me.x + me.w > h.x + 6 && me.x < h.x + h.w - 6 && me.y + me.h > h.y + 6 && me.y < h.y + h.h - 6) { startDive(h); break; }
+    }
+
+    if (me.ground && !wasGround && impact > 300) {
+      const k = Math.min(1, impact / 1100);
+      me.sx = 1 + 0.35 * k; me.sy = 1 - 0.3 * k;
+      dust(me.x + me.w / 2, me.y + me.h);
+    }
+  }
+
+  function dust(x, y) {
+    for (let i = 0; i < 5; i++) {
+      const d = mk('i', 'dust', root);
+      d.style.left = (x - 3) + 'px'; d.style.top = (y - 6) + 'px';
+      d.style.setProperty('--dx', ((i - 2) * 9) + 'px');
+      setTimeout(() => d.remove(), 460);
+    }
+  }
+
+  // ---------- camera ----------
+  function resize() {
+    scale = Math.min(innerHeight / H, innerWidth / 560);
+    offY = Math.max(0, (innerHeight - H * scale) / 2);
+    below.style.height = Math.ceil(offY + 1) + 'px';
+  }
+  function camTarget() {
+    return me.x + me.w / 2 - (innerWidth / scale) * 0.42 + me.face * 50;
+  }
+  addEventListener('resize', resize);
+
+  // ---------- main loop ----------
+  let last = performance.now(), standing = null;
+  function frame(now) {
+    const dt = Math.min(1 / 30, (now - last) / 1000);
+    last = now;
+
+    if (!paused && !busy) step(dt / 2);
+    if (!paused && !busy) step(dt / 2);
+    if (dive) updateDive(dt);
+    if (fall) updateFall(dt);
+
+    // which door are we standing in front of?
+    const cx = me.x + me.w / 2;
+    const near = (me.ground && !busy) ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4) || null : null;
+    if (near !== L.near) {
+      if (L.near) L.near.el.classList.remove('near');
+      if (near) near.el.classList.add('near');
+      L.near = near;
+    }
+
+    // light up the word under your feet
+    const on = me.on ? me.on.el : null;
+    if (on !== standing) { standing && standing.classList.remove('stood'); on && on.classList.add('stood'); standing = on; }
+
+    // squash & stretch springs back
+    const r = Math.min(1, dt * 14);
+    if (!dive) { me.sx += (1 - me.sx) * r; me.sy += (1 - me.sy) * r; }
+    const isClinging = me.cling > 0 && me.wall !== 0;
+    me.el.classList.toggle('cling', isClinging);
+    aimEl.classList.toggle('on', isClinging);
+    if (isClinging) {
+      aimEl.style.transform = `translate(${me.x + me.w / 2 - me.wall * 6}px, ${me.y + me.h * 0.4}px) scaleX(${-me.wall})`;
+      aimLine.setAttribute('transform', `rotate(${-aimAngle()})`);
+    }
+    const tilt = (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8;
+    me.el.style.transform = `translate(${me.x}px, ${me.y}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
+
+    if (dive) {
+      // zoom in on the painting, following the ninja as he goes over the lip
+      const k = ease(Math.min(1, dive.t / 0.8)), z = 1 + (DIVE.zoom - 1) * k, vs = scale * z;
+      const h = dive.h, fx = (me.x + me.w / 2) * 0.5 + (h.x + h.w / 2) * 0.5, fy = (me.y + me.h / 2) * 0.5 + (h.y + h.h / 2) * 0.5;
+      // where the focus point sits on screen without zoom, slid toward screen centre as we zoom
+      const sx0 = (fx - cam) * scale, sy0 = fy * scale + offY;
+      const sx = sx0 + (innerWidth / 2 - sx0) * k, sy = sy0 + (innerHeight / 2 - sy0) * k;
+      const tx = sx - fx * vs, ty = sy - fy * vs;
+      world.style.transform = `translate(${tx}px, ${ty}px) scale(${vs})`;
+    } else if (!fall) {
+      cam += (camTarget() - cam) * Math.min(1, dt * 6);
+      world.style.transform = `translate(${-cam * scale}px, ${offY}px) scale(${scale})`;
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- list view (for visitors who just want links) ----------
+  const list = document.getElementById('list');
+  function toggleList(show) {
+    paused = show;
+    list.hidden = !show;
+    for (const k in keys) keys[k] = false;
+  }
+  document.getElementById('list-btn').addEventListener('click', e => { e.currentTarget.blur(); toggleList(true); });
+  document.getElementById('list-close').addEventListener('click', () => toggleList(false));
+  document.getElementById('list-name').textContent = S.name;
+  const ul = document.getElementById('list-items');
+  S.projects.forEach(p => {
+    const li = mk('li', '', ul);
+    li.style.setProperty('--c', p.color);
+    const a = mk('a', '', li); a.textContent = p.title + ' ↗'; a.href = p.url || '#/p/' + p.slug;
+    mk('div', 'meta', li).textContent = [p.year, ...(p.tags || [])].join(' · ');
+    mk('p', '', li).textContent = p.blurb;
+  });
+
+  // ---------- go ----------
+  addEventListener('hashchange', load);
+  // coming Back from a live game: if we left from the fall room, start again in front of that painting
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    if (fall || dive) { load(); return; }
+    fade.classList.add('off'); if (me.el) me.el.classList.remove('entering'); busy = false;
+  });
+  addEventListener('resize', fitFall);
+  const ready = document.fonts ? document.fonts.ready : Promise.resolve();
+  Promise.race([ready, new Promise(r => setTimeout(r, 1500))]).then(() => {
+    load();
+    requestAnimationFrame(t => { last = t; frame(t); });
+  });
+})();

@@ -1,0 +1,4 @@
+# game builds: never touch line endings
+*.wasm binary
+*.pck binary
+*.woff2 binary

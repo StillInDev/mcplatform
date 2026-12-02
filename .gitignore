@@ -1,0 +1,8 @@
+# local tooling and notes: not part of the published site
+.claude/
+docs/
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store

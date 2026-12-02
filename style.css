@@ -1,0 +1,305 @@
+:root {
+  --paper: #f2ede3;
+  --paper-2: #e7e0d2;
+  --ink: #17140f;
+  --muted: #8d8576;
+  --accent: #ff4f2e;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --serif: "Fraunces", Georgia, "Times New Roman", serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#viewport { position: fixed; inset: 0; overflow: hidden; background: var(--paper); }
+#below { position: absolute; left: 0; right: 0; bottom: 0; background: var(--ink); }
+
+#world {
+  position: absolute;
+  left: 0; top: 0;
+  height: 900px;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.layer { position: absolute; left: 0; top: 0; height: 900px; }
+
+/* ---------- level pieces ---------- */
+.block {
+  position: absolute;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  font-variation-settings: "opsz" 144;
+}
+.block.display { font-weight: 900; }
+.block.para { font-weight: 400; letter-spacing: -0.01em; font-variation-settings: "opsz" 36; }
+.block.mono { font-family: var(--mono); font-weight: 500; letter-spacing: 0; }
+.block.ghost { color: var(--muted); }
+.block.accent { color: var(--accent); }
+.block.outline { color: transparent; -webkit-text-stroke: 2px var(--ink); }
+
+.word {
+  transition: color .15s, background-size .2s ease;
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 0.12em;
+}
+.word.stood { color: var(--accent); background-size: 100% 0.12em; }
+.block.outline .word.stood { -webkit-text-stroke-color: var(--accent); }
+
+.pic {
+  border: 3px solid var(--ink);
+  background: var(--paper-2);
+  box-shadow: 8px 8px 0 var(--ink);
+  overflow: hidden;
+  transition: transform .15s, box-shadow .15s;
+}
+.pic.stood { transform: translate(2px, 2px); box-shadow: 6px 6px 0 var(--accent); }
+.pic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.pic .fallback {
+  display: grid; place-items: center;
+  width: 100%; height: 100%;
+  color: var(--paper);
+  font-weight: 900;
+  font-size: 72px;
+  letter-spacing: -0.04em;
+  background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.08) 0 12px, transparent 12px 24px);
+}
+
+/* project paintings in the hub: framed, solid, and you jump up into them */
+.pic.painting {
+  border: 11px solid #5b3b1f;
+  outline: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 3px #c9a14a, 8px 8px 0 var(--ink);
+  overflow: hidden;
+}
+.pic.painting img, .pic.painting .fallback { transition: filter .2s; }
+.pic.painting.stood { box-shadow: inset 0 0 0 3px #c9a14a, 6px 6px 0 var(--c, var(--accent)); }
+.pic.painting::after {          /* ripple ring, shown when you dive in */
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 20px; height: 20px; margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  border: 3px solid rgba(255,255,255,.85);
+  opacity: 0; pointer-events: none;
+}
+.pic.painting.ripple::after { animation: ring .45s ease-out forwards; }
+.pic.painting.ripple img, .pic.painting.ripple .fallback { animation: wobble .45s ease-in forwards; }
+@keyframes ring { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(14); } }
+@keyframes wobble {
+  0%   { transform: scale(1); }
+  30%  { transform: scale(1.04, .97) skewX(2deg); filter: blur(.5px); }
+  60%  { transform: scale(.97, 1.04) skewX(-2deg); filter: blur(1.5px) brightness(1.2); }
+  100% { transform: scale(1.3); filter: blur(5px) brightness(1.7); opacity: .3; }
+}
+
+#viewport { transition: filter .3s ease; }
+#viewport.blur { filter: blur(10px) saturate(1.3); }
+
+/* ---------- the fall room (3rd person, looking down the shaft) ---------- */
+#fall { position: fixed; inset: 0; z-index: 16; background: var(--ink); overflow: hidden; }
+#fall[hidden] { display: none; }
+.fall-scene { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 50%, #050403 0, var(--ink) 70%); }
+.fall-world { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.fall-world > * { position: absolute; left: -280px; top: -280px; width: 560px; height: 560px; transform-origin: 50% 50%; }
+.fall-world .ring { border: 3px solid rgba(242,237,227,.6); z-index: 2; }
+.fall-world .ring.hot { border-color: var(--c); border-width: 5px; }
+.fall-world .fall-floor { display: flex; z-index: 0; outline: 4px solid var(--paper); }
+.fall-floor .pad {
+  flex: 1; display: grid; place-items: center;
+  font-family: var(--mono); font-weight: 700; font-size: 58px; letter-spacing: .1em;
+  transition: box-shadow .15s;
+}
+.fall-floor .pad + .pad { border-left: 6px solid var(--ink); }
+.fall-floor .pad.play { background: var(--c); color: var(--paper); }
+.fall-floor .pad.info { background: var(--paper); color: var(--ink); }
+.fall-floor .pad.aim { box-shadow: inset 0 0 0 12px var(--accent); }
+.fall-floor .pad.chosen { animation: chosen .5s ease-out; }
+@keyframes chosen { 0%, 60% { filter: brightness(1.5); } 100% { filter: none; } }
+.fall-world .shadow { left: -34px; top: -22px; width: 68px; height: 44px; border-radius: 50%; background: rgba(0,0,0,.6); filter: blur(4px); z-index: 1; }
+
+/* the ninja seen from above and behind: head and scarf */
+.fall-world .ninja.back { left: -26px; top: -32px; width: 52px; height: 64px; z-index: 3; }
+.ninja.back .bod { position: absolute; inset: 0; background: var(--ink); border-radius: 24px 24px 16px 16px; box-shadow: 0 0 0 3px var(--paper); }
+.ninja.back .scarf { position: absolute; left: -4px; right: -4px; top: 22px; height: 10px; background: var(--accent); border-radius: 4px; }
+.ninja.back.land .bod { animation: squash .3s ease-out; }
+@keyframes squash { 30% { transform: scale(1.3, .75); } }
+
+.fall-hud { position: absolute; left: 0; right: 0; top: 7vh; text-align: center; z-index: 5; pointer-events: none; }
+.fall-title { font-weight: 900; font-size: clamp(32px, 6vh, 64px); letter-spacing: -0.03em; color: var(--paper); }
+.fall-hint { margin-top: 8px; font-family: var(--mono); font-size: 13px; letter-spacing: .14em; color: rgba(242,237,227,.6); }
+.fall-depth { position: absolute; right: 24px; top: 15vh; height: 70vh; width: 4px; background: var(--c); transform-origin: top; transform: scaleY(0); z-index: 5; }
+
+/* wall-jump aim wedge (0°–60°), narrow end at the ninja */
+#aim { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; pointer-events: none; display: none; }
+#aim.on { display: block; }
+#aim svg { overflow: visible; }
+#aim .wedge { fill: var(--accent); fill-opacity: .16; stroke: var(--accent); stroke-opacity: .55; stroke-width: 2; stroke-linejoin: round; }
+#aim .needle line { stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; }
+#aim .needle circle { fill: var(--accent); }
+
+.ground {
+  position: absolute;
+  top: 820px; height: 80px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.ground span { position: absolute; top: 30px; opacity: .55; white-space: nowrap; }
+
+.door {
+  position: absolute;
+  bottom: 80px;
+  width: 76px; height: 118px;
+  border: 3px solid var(--ink);
+  border-bottom: none;
+  border-radius: 40px 40px 0 0;
+  background: var(--paper-2);
+  transition: background .2s;
+}
+.door::before {            /* inner panel line */
+  content: ""; position: absolute; inset: 12px 12px 0;
+  border: 2px solid var(--ink); border-bottom: none;
+  border-radius: 28px 28px 0 0; opacity: .25;
+}
+.door .knob {
+  position: absolute; right: 14px; top: 62px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ink);
+}
+.door .label {
+  position: absolute; bottom: calc(100% + 12px); left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: var(--mono); font-size: 14px; font-weight: 700;
+  letter-spacing: .04em;
+}
+.door .prompt {
+  position: absolute; left: 50%; top: 34px;
+  transform: translate(-50%, 6px);
+  font-family: var(--mono); font-weight: 700; font-size: 22px;
+  color: var(--paper);
+  opacity: 0;
+  transition: opacity .2s, transform .2s;
+}
+.door.near { background: var(--door, var(--accent)); }
+.door.near .prompt { opacity: 1; transform: translate(-50%, 0); animation: bob 0.9s ease-in-out infinite; }
+.door.near .label { color: var(--door, var(--accent)); }
+@keyframes bob { 50% { transform: translate(-50%, -5px); } }
+
+/* ---------- player ---------- */
+#player {
+  position: absolute; left: 0; top: 0;
+  width: 26px; height: 34px;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  z-index: 5;
+}
+#player .bod, .ninja .bod {
+  position: absolute; inset: 0;
+  background: var(--ink);
+  border-radius: 9px 9px 6px 6px;
+}
+#player .eye, .ninja .eye {
+  position: absolute; top: 10px;
+  width: 5px; height: 8px;
+  border-radius: 3px;
+  background: var(--paper);
+  animation: blink 4s infinite;
+}
+#player .eye.a, .ninja .eye.a { left: 11px; }
+#player .eye.b, .ninja .eye.b { left: 18px; }
+#player .scarf, .ninja .scarf {
+  position: absolute; left: -2px; right: -2px; top: 21px; height: 5px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+#player.entering { transition: opacity .3s; opacity: 0; }
+
+.dust {
+  position: absolute; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ink); opacity: .5;
+  animation: dust .45s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes dust { to { transform: translate(var(--dx), -10px) scale(.2); opacity: 0; } }
+
+/* ---------- HUD ---------- */
+#hud {
+  position: fixed; top: 0; left: 0; right: 0;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 16px 20px;
+  font-family: var(--mono); font-size: 13px; font-weight: 700;
+  pointer-events: none;
+  z-index: 10;
+}
+#hud-title span { color: var(--accent); }
+#hud button, #list-close {
+  pointer-events: auto;
+  font: inherit;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  padding: 6px 12px;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+#hud button:hover, #list-close:hover { background: var(--ink); color: var(--paper); }
+
+#fade {
+  position: fixed; inset: 0; background: var(--ink);
+  opacity: 1; pointer-events: none;
+  transition: opacity .35s ease;
+  z-index: 20;
+}
+#fade.off { opacity: 0; }
+
+/* ---------- list view (for people who don't want to play) ---------- */
+#list {
+  position: fixed; inset: 0; z-index: 15;
+  background: var(--paper);
+  overflow: auto;
+  user-select: text; -webkit-user-select: text;
+  touch-action: auto;
+}
+.list-inner { max-width: 760px; margin: 0 auto; padding: 80px 24px; }
+#list h1 { font-size: clamp(40px, 8vw, 80px); font-weight: 900; letter-spacing: -0.04em; margin: 24px 0 40px; }
+#list ul { list-style: none; }
+#list li { border-top: 2px solid var(--ink); padding: 22px 0; }
+#list li a { color: inherit; text-decoration: none; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+#list li a:hover { color: var(--c); }
+#list li .meta { font-family: var(--mono); font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+#list li p { font-size: 18px; line-height: 1.5; max-width: 60ch; }
+
+/* ---------- touch controls ---------- */
+#touch {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: none; justify-content: space-between;
+  padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+  z-index: 12;
+}
+#touch .pad { display: flex; gap: 12px; }
+#touch button {
+  width: 64px; height: 64px; border-radius: 50%;
+  border: 2px solid var(--paper); background: rgba(23,20,15,.65); color: var(--paper);
+  font-size: 22px;
+  touch-action: none;
+}
+#touch button.on { background: var(--accent); }
+@media (hover: none) and (pointer: coarse) { #touch { display: flex; } }
