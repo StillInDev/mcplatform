@@ -143,14 +143,12 @@
       const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;   // phone-shaped projects hang tall
       const ix = x - 10;
       const art = painting(p, ix + 18 + (250 - pw) / 2, pw, ph, top - LIFT);
-      art.classList.add('hover');
-      art.style.animationDuration = (2.6 + rnd(i, 31) * 1.8).toFixed(2) + 's';   // each painting floats out of step
-      art.style.animationDelay = (-rnd(i, 32) * 3).toFixed(2) + 's';
       L.art.get(art).floor = top;
       const d = door({ x: ix + 18 + 250 + 14, floor: top, label: 'info', color: p.color, slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
       const isl = island({ x: ix, top, w: ISLAND_W, cls: (ROOM_THEMES[p.slug] || {}).island || '' });
-      // bobbing: a few px up and down, each island with its own period and phase
-      L.bobs.push({ isl, door: d, art, label: art._label, amp: 9 + rnd(i, 33) * 5, period: 2.6 + rnd(i, 34) * 1.6, phase: rnd(i, 35) * 6.28, dy: 0 });
+      // bobbing: the island (and its door) drifts a few px up and down on its own period and phase;
+      // the painting above it stays perfectly still
+      L.bobs.push({ isl, door: d, amp: 4.5 + rnd(i, 33) * 2.5, period: 2.6 + rnd(i, 34) * 1.6, phase: rnd(i, 35) * 6.28, dy: 0 });
     }
 
     const endX = START + n * GAP;
@@ -826,14 +824,13 @@
   }
 
   // ---------- bobbing islands ----------
-  // Hub islands float up and down, each on its own rhythm, carrying their door and painting (and
-  // the ninja, if he's standing on one). The collision boxes move with them.
+  // Hub islands float gently up and down, each on its own rhythm, carrying their door (and the
+  // ninja, if he's standing on one). The paintings never move. The collision boxes move with them.
   let bobT = 0;
   function linkBobs() {
     for (const b of L.bobs) {
       b.plat = platforms.find(p => p.el === b.isl);
       b.doorObj = L.doors.find(d => d.el === b.door);
-      b.hole = holes.find(h => h.el === b.art);
       b.doorFloor = b.doorObj.floor;
     }
   }
@@ -845,11 +842,8 @@
       b.dy = dy;
       if (b.plat) b.plat.y += delta;
       if (b.doorObj) b.doorObj.floor += delta;
-      if (b.hole) { b.hole.y += delta; b.hole.floor += delta; }
       if (me.on && me.on === b.plat) me.y += delta;   // ride along
       b.isl.style.marginTop = dy + 'px';
-      b.art.style.marginTop = dy + 'px';
-      if (b.label) b.label.style.marginTop = dy + 'px';
       b.door.style.marginBottom = (-dy) + 'px';
     }
   }
