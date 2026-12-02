@@ -1310,7 +1310,7 @@
       else if (['ArrowLeft', 'KeyA'].includes(e.code)) { e.preventDefault(); stepZoom(-1); }
       return;
     }
-    if (paused) { if (e.code === 'Escape') toggleList(false); return; }
+    if (paused) { if (e.code === 'Escape') { if (infoOpen()) hideInfo(); else toggleList(false); } return; }
     if (GAME_KEYS.includes(e.code)) e.preventDefault();
     keys[e.code] = true;
     if (e.repeat) return;
@@ -1667,11 +1667,12 @@
   zoomEl.addEventListener('click', closeZoom);
   addEventListener('hashchange', () => { if (zoomOpen) closeZoom(); });
 
-  // ---------- list view (for visitors who just want links) ----------
+  // ---------- text view (for visitors who'd rather not move the character) ----------
   const list = document.getElementById('list');
   function toggleList(show) {
     if (zoomOpen) closeZoom();
     paused = show;
+    if (show) hideInfo();   // always open on the project list
     list.hidden = !show;
     for (const k in keys) keys[k] = false;
   }
@@ -1685,14 +1686,55 @@
     if (S.email) { const a = mk('a', 'list-contact', row); a.textContent = S.email; copyNote(a, S.email); }
     document.getElementById('list-name').after(row);
   }
+  // Projects, under the contact line: each name opens that project's info slide (still in the text
+  // view), and the button beside it opens the live build straight away.
+  const listHome = document.getElementById('list-home'), listInfo = document.getElementById('list-info');
+  const meta = (p) => [p.year, ...(p.tags || [])].join(' · ');
+  function playButton(p, parent, cls) {
+    if (!p.url) { mk('span', 'list-nobuild ' + cls, parent).textContent = 'no live build yet'; return; }
+    const b = mk('a', 'list-play ' + cls, parent);
+    b.href = p.url; b.textContent = (p.verb || 'visit') + ' ↗';
+    b.setAttribute('aria-label', `${p.verb || 'visit'} ${p.title}`);
+  }
   const ul = document.getElementById('list-items');
   S.projects.forEach(p => {
     const li = mk('li', '', ul);
     li.style.setProperty('--c', p.color);
-    const a = mk('a', '', li); a.textContent = p.title + ' ↗'; a.href = p.url || '#/p/' + p.slug;
-    mk('div', 'meta', li).textContent = [p.year, ...(p.tags || [])].join(' · ');
-    mk('p', '', li).textContent = p.blurb;
+    const head = mk('div', 'list-head', li);
+    const name = mk('button', 'list-title', head); name.type = 'button'; name.textContent = p.title;
+    name.addEventListener('click', () => showInfo(p));
+    playButton(p, head, 'small');
+    mk('div', 'meta', li).textContent = meta(p);
+    mk('p', '', li).textContent = p.short || p.blurb;
   });
+  // A project's info slide: name, year and tags, the full description, a play button, and its screenshots.
+  function showInfo(p) {
+    listInfo.innerHTML = '';
+    listInfo.style.setProperty('--c', p.color);
+    const back = mk('button', 'list-back', listInfo); back.type = 'button'; back.textContent = '← all projects';
+    back.addEventListener('click', hideInfo);
+    mk('div', 'meta', listInfo).textContent = meta(p);
+    mk('h2', 'list-info-title', listInfo).textContent = p.title;
+    mk('p', 'list-info-blurb', listInfo).textContent = p.blurb;
+    playButton(p, listInfo, 'big');
+    const shots = [{ src: p.image, cap: p.title, portrait: p.portrait }, ...(p.shots || [])].filter(s => s.src);
+    if (shots.length) {
+      const g = mk('div', 'list-shots', listInfo);
+      shots.forEach(s => {
+        const f = mk('figure', s.portrait ? 'portrait' : '', g);
+        const im = mk('img', '', f); im.src = s.src; im.alt = s.cap; im.loading = 'lazy';
+        mk('figcaption', '', f).textContent = s.cap;
+      });
+    }
+    listHome.hidden = true; listInfo.hidden = false;
+    list.scrollTop = 0;
+    back.focus();
+  }
+  function hideInfo() {
+    listInfo.hidden = true; listHome.hidden = false;
+    list.scrollTop = 0;
+  }
+  const infoOpen = () => !listInfo.hidden;
 
   // ---------- the warp: "more soon." → an endless fall → a project's info page ----------
   // Touch "more soon." at the end of the hub and the ninja is pulled into it. You then fall down a

@@ -6,7 +6,7 @@
 // ============================================================
 window.SITE = {
   name: "Max Chow",
-  // Contact notes shown on the hub floor and in the list view (leave one out to hide it)
+  // Contact notes shown on the hub floor and in the text view (leave one out to hide it)
   linkedin: "https://www.linkedin.com/in/maxwell-chow-swe",
   email: "maxchowmain@gmail.com",                 // clicking it copies the address
   resume: "files/Maxwell_Chow_Resume.pdf",        // clicking "Resume" downloads it

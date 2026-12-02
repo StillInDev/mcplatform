@@ -18,7 +18,7 @@
 
   <header id="hud">
     <div id="hud-title"></div>
-    <button id="list-btn" type="button">list view</button>
+    <button id="list-btn" type="button">text view</button>
   </header>
 
   <div id="touch" aria-hidden="true">
@@ -35,8 +35,12 @@
   <div id="list" hidden>
     <div class="list-inner">
       <button id="list-close" type="button">back to the game ✕</button>
-      <h1 id="list-name"></h1>
-      <ul id="list-items"></ul>
+      <div id="list-home">
+        <h1 id="list-name"></h1>
+        <h2 class="list-section">projects</h2>
+        <ul id="list-items"></ul>
+      </div>
+      <article id="list-info" hidden></article>
     </div>
   </div>
 
