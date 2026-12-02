@@ -701,6 +701,12 @@
   function pressDown() { if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; } }
 
   addEventListener('keydown', e => {
+    if (zoomOpen) {
+      if (['Escape', 'Space', 'Enter'].includes(e.code)) { e.preventDefault(); closeZoom(); }
+      else if (['ArrowRight', 'KeyD'].includes(e.code)) { e.preventDefault(); stepZoom(1); }
+      else if (['ArrowLeft', 'KeyA'].includes(e.code)) { e.preventDefault(); stepZoom(-1); }
+      return;
+    }
     if (paused) { if (e.code === 'Escape') toggleList(false); return; }
     if (GAME_KEYS.includes(e.code)) e.preventDefault();
     keys[e.code] = true;
@@ -918,9 +924,61 @@
     requestAnimationFrame(frame);
   }
 
+  // ---------- click a screenshot to zoom in ----------
+  // The big view opens under the top bar (which stays on top) and the room stays visible
+  // behind a light veil. It grows out of the screenshot you clicked; ← → steps through the room's others.
+  const zoomEl = document.getElementById('zoom');
+  const zoomImg = zoomEl.querySelector('img'), zoomCap = zoomEl.querySelector('figcaption');
+  let zoomOpen = false, zoomList = [], zoomAt = 0;
+  const zoomables = () => [...root.querySelectorAll('.pic.solid img')].map(im => ({ src: im.getAttribute('src'), cap: im.alt }));
+  function showZoom(i, from) {
+    zoomAt = (i + zoomList.length) % zoomList.length;
+    const z = zoomList[zoomAt];
+    zoomImg.src = z.src; zoomImg.alt = z.cap;
+    zoomCap.textContent = z.cap;
+    zoomImg.style.transition = 'none';
+    if (from) {
+      // start exactly over the clicked screenshot, then grow into place
+      zoomImg.style.transform = 'none';
+      const to = zoomImg.getBoundingClientRect();
+      if (to.width) {
+        const s = from.width / to.width;
+        zoomImg.style.transform = `translate(${from.left + from.width / 2 - (to.left + to.width / 2)}px, ${from.top + from.height / 2 - (to.top + to.height / 2)}px) scale(${s})`;
+      }
+    } else zoomImg.style.transform = 'scale(.94)';
+    zoomImg.getBoundingClientRect();
+    zoomImg.style.transition = '';
+    zoomImg.style.transform = 'none';
+  }
+  function openZoom(pic) {
+    if (busy || dive || zoomOpen) return;
+    zoomList = zoomables();
+    const src = pic.querySelector('img').getAttribute('src');
+    const i = Math.max(0, zoomList.findIndex(z => z.src === src));
+    zoomOpen = true; paused = true;
+    for (const k in keys) keys[k] = false;
+    zoomEl.hidden = false;
+    const go = () => { zoomEl.classList.add('on'); showZoom(i, pic.getBoundingClientRect()); };
+    const im = new Image(); im.src = src;
+    if (im.complete) go(); else { zoomImg.src = src; im.onload = im.onerror = go; }
+  }
+  function closeZoom() {
+    zoomOpen = false; paused = false;
+    zoomEl.classList.remove('on');
+    setTimeout(() => { if (!zoomOpen) zoomEl.hidden = true; }, 200);
+  }
+  function stepZoom(d) { if (zoomList.length > 1) showZoom(zoomAt + d); }
+  world.addEventListener('click', e => {
+    const pic = e.target.closest('.pic.solid');
+    if (pic && pic.querySelector('img')) openZoom(pic);
+  });
+  zoomEl.addEventListener('click', closeZoom);
+  addEventListener('hashchange', () => { if (zoomOpen) closeZoom(); });
+
   // ---------- list view (for visitors who just want links) ----------
   const list = document.getElementById('list');
   function toggleList(show) {
+    if (zoomOpen) closeZoom();
     paused = show;
     list.hidden = !show;
     for (const k in keys) keys[k] = false;
