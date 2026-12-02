@@ -116,13 +116,36 @@ html, body {
 /* ---------- floating island (a one-way ledge) ---------- */
 .island { position: absolute; z-index: 6; pointer-events: none; filter: drop-shadow(0 10px 8px rgba(23,20,15,.22)); }
 .island svg { display: block; overflow: visible; }
-.island .rock { fill: #7a6449; }
-.island .rock-shade { fill: #5f4c36; }
+/* three strata, light to dark (a: top band, b: middle, c: the low core), per theme; --chip is the
+   colour of the rock chips that burst out when you land on it */
+.island { --ra: #8a7152; --rb: #6f5a40; --rc: #54432f; --chip: #7a6449; }
+.island.stone { --ra: #8e8a80; --rb: #706c63; --rc: #524f48; --chip: #79756c; }
+.island.brick { --ra: #ad6a4c; --rb: #8a523a; --rc: #663a29; --chip: #9c5a3c; }
+.island.jungle { --ra: #7d6040; --rb: #614a30; --rc: #463422; --chip: #6b5236; }
+.island .rock-a { fill: var(--ra); }
+.island .rock-b { fill: var(--rb); }
+.island .rock-c { fill: var(--rc); }
+.island .rock-shade { fill: rgba(23, 20, 15, .2); }
+.island .flecks { fill: rgba(255, 255, 255, .16); }
+.island .cracks { stroke: rgba(23, 20, 15, .35); stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.island.stone .top { fill: #9a958a; } .island.stone .roots { stroke: #3e3b36; }
+.island.brick .top { fill: #8a8378; }
+.island.jungle .top { fill: #2f9a4f; } .island.jungle .roots { stroke: #2a6b3a; }
+/* landing thud: the island dips a touch and springs back */
+.island.thud svg { animation: thud .32s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes thud { 30% { transform: translateY(5px); } }
+/* rock chips: fly out in an arc, spin, and fade */
+.chip {
+  position: absolute; width: var(--s, 6px); height: var(--s, 6px); z-index: 7; pointer-events: none;
+  background: var(--chip, #7a6449); border-radius: 2px; box-shadow: inset -1px -1px 0 rgba(0, 0, 0, .25);
+  animation: chip var(--t, .6s) cubic-bezier(.2, .6, .4, 1) forwards;
+}
+@keyframes chip {
+  45% { transform: translate(calc(var(--dx) * .55), var(--up)) rotate(calc(var(--r) * .5)); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--down)) rotate(var(--r)); opacity: 0; }
+}
 .island .roots { stroke: #4b3a28; stroke-width: 3; fill: none; stroke-linecap: round; }
 .island .top { fill: #4fa35a; }
-.island.stone .rock { fill: #79756c; } .island.stone .rock-shade { fill: #5c5850; } .island.stone .top { fill: #9a958a; } .island.stone .roots { stroke: #3e3b36; }
-.island.brick .rock { fill: #9c5a3c; } .island.brick .rock-shade { fill: #7a432b; } .island.brick .top { fill: #8a8378; }
-.island.jungle .rock { fill: #6b5236; } .island.jungle .top { fill: #2f9a4f; } .island.jungle .roots { stroke: #2a6b3a; }
 
 /* ---------- room scenery (never collides) ---------- */
 .deco { position: absolute; z-index: -1; pointer-events: none; }

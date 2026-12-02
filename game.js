@@ -90,16 +90,39 @@
   function island(o) {
     const b = mk('div', 'island ledge ' + (o.cls || ''), root);
     Object.assign(b.style, { left: o.x + 'px', top: o.top + 'px', width: o.w + 'px' });
-    const w = o.w, d = 48;   // rock hangs ~50px below the surface
-    const pts = [];
-    for (let i = 0; i <= 10; i++) {   // jagged underside, deepest in the middle
-      const t = i / 10, depth = d * Math.sin(Math.PI * t) * (0.75 + 0.25 * Math.sin(i * 2.3));
-      pts.push(`${(t * w).toFixed(1)},${(14 + depth).toFixed(1)}`);
-    }
-    b.innerHTML = `<svg width="${w}" height="${d + 30}" viewBox="0 0 ${w} ${d + 30}" aria-hidden="true">
-      <polygon class="rock" points="0,10 ${pts.join(' ')} ${w},10"/>
-      <polygon class="rock-shade" points="${w * 0.55},16 ${pts.slice(6).join(' ')} ${w},10"/>
-      <path class="roots" d="M${w * 0.3} 30 q -6 12 2 24 M${w * 0.62} 34 q 8 10 0 20 M${w * 0.45} 44 q -4 8 3 14"/>
+    // The rock is three strata stacked under the grass: a light top band across the full width, a
+    // middle layer a little narrower and deeper, and a dark core that hangs lowest in the middle.
+    // Each has its own jagged underside; flecks, cracks and a shaded right side give it depth.
+    const w = o.w, seed = o.x * 0.013;
+    const jag = (i, s) => 0.72 + 0.28 * Math.sin(i * 2.3 + s);
+    const tier = (x0, x1, top, depth, s, n = 12) => {
+      const pts = [`${x0.toFixed(1)},${top}`];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, x = x0 + (x1 - x0) * t;
+        pts.push(`${x.toFixed(1)},${(top + 4 + depth * Math.sin(Math.PI * t) * jag(i, s)).toFixed(1)}`);
+      }
+      pts.push(`${x1.toFixed(1)},${top}`);
+      return pts.join(' ');
+    };
+    const H = 82;
+    const flecks = Array.from({ length: 9 }, (_, i) => {
+      const t = 0.12 + 0.76 * ((Math.sin(i * 12.9898 + seed) * 43758.5453) % 1 + 1) % 1;
+      const y = 18 + (i % 3) * 11 + (i % 2) * 4;
+      return `<ellipse cx="${(t * w).toFixed(1)}" cy="${y}" rx="${2.2 + (i % 3)}" ry="${1.6 + (i % 2)}"/>`;
+    }).join('');
+    const A = tier(0, w, 10, 12, seed), B = tier(w * 0.06, w * 0.94, 18, 26, seed + 1), C = tier(w * 0.2, w * 0.8, 28, 34, seed + 2);
+    const clip = 'isl-' + Math.round(o.x);   // shading, flecks and cracks stay inside the rock
+    b.innerHTML = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" aria-hidden="true">
+      <defs><clipPath id="${clip}"><polygon points="${A}"/><polygon points="${B}"/><polygon points="${C}"/></clipPath></defs>
+      <polygon class="rock-c" points="${C}"/>
+      <polygon class="rock-b" points="${B}"/>
+      <polygon class="rock-a" points="${A}"/>
+      <g clip-path="url(#${clip})">
+        <rect class="rock-shade" x="${w * 0.64}" y="0" width="${w * 0.36}" height="${H}"/>
+        <g class="flecks">${flecks}</g>
+        <path class="cracks" d="M${w * 0.22} 22 l 8 7 l -3 6 M${w * 0.5} 30 l -6 9 l 5 5 M${w * 0.71} 21 l 5 8"/>
+      </g>
+      <path class="roots" d="M${w * 0.3} 40 q -6 12 2 24 M${w * 0.62} 44 q 8 10 0 20 M${w * 0.45} 58 q -4 8 3 14"/>
       <rect class="top" x="-2" y="0" width="${w + 4}" height="14" rx="7"/>
     </svg>`;
     return b;
@@ -1422,8 +1445,31 @@
       squishLand(k);
       dust(me.x + me.w / 2, me.y + me.h, k > 0.6 ? 9 : 5);   // hard landings kick up a wider puff
     }
+    if (me.ground && !wasGround && impact > 120 && me.on && me.on.el.classList.contains('island')) {
+      rockBurst(me.on.el, me.x + me.w / 2, me.y + me.h, Math.min(1, impact / 1100));
+    }
   }
 
+  // Landing on a rock island (any time, race or not): chips of its rock burst out from under your
+  // feet in arcs, and the island gives a little thud. Harder landings (k → 1) throw more, further.
+  function rockBurst(isl, x, y, k) {
+    const col = getComputedStyle(isl).getPropertyValue('--chip').trim();
+    const n = 7 + Math.round(k * 7), push = 0.6 + k;
+    for (let i = 0; i < n; i++) {
+      const c = mk('i', 'chip', root), side = i % 2 ? 1 : -1;
+      c.style.left = (x - 3) + 'px'; c.style.top = (y - 4) + 'px';
+      c.style.setProperty('--chip', col);
+      c.style.setProperty('--dx', (side * (14 + Math.random() * 60 * push)).toFixed(1) + 'px');
+      c.style.setProperty('--up', (-(16 + Math.random() * 38 * push)).toFixed(1) + 'px');
+      c.style.setProperty('--down', (24 + Math.random() * 44).toFixed(1) + 'px');
+      c.style.setProperty('--r', (Math.random() * 540 - 270).toFixed(0) + 'deg');
+      c.style.setProperty('--s', (4 + Math.random() * 5).toFixed(1) + 'px');
+      c.style.setProperty('--t', (0.5 + Math.random() * 0.3).toFixed(2) + 's');
+      setTimeout(() => c.remove(), 900);
+    }
+    isl.classList.remove('thud'); void isl.offsetWidth; isl.classList.add('thud');
+    clearTimeout(isl._thud); isl._thud = setTimeout(() => isl.classList.remove('thud'), 360);
+  }
   function dust(x, y, n = 5) {
     for (let i = 0; i < n; i++) {
       const d = mk('i', 'dust', root);
