@@ -160,7 +160,9 @@
     deco('warp-swirl', endX + sign.offsetWidth / 2 - 90, 650 + sign.offsetHeight / 2 - 90, '', false);
     L.warp = { el: sign };
     L.width = endX + 500;
-    L.label = `${n} projects  ·  keep walking  →`;
+    // notes on the floor, from the start: where to go, and how to reach me
+    L.notes = [{ x: 40, text: 'keep walking  →' }];
+    if (S.linkedin) L.notes.push({ x: 300, text: 'linkedin  ↗', href: S.linkedin });
 
     for (const [el, info] of L.art) if (info.slug === lastSlug) return el.offsetLeft + el.offsetWidth / 2 - me.w / 2;
     return 80;
@@ -806,8 +808,16 @@
 
     const g = mk('div', 'ground', root);
     g.style.left = '0'; g.style.width = L.width + 'px';
-    for (let x = 0; x < L.width - 600; x += 1400) {
-      const s = mk('span', '', g); s.style.left = (x + 40) + 'px'; s.textContent = L.label;
+    if (L.notes) {   // the hub: a few notes once, from the left (some are links)
+      for (const nt of L.notes) {
+        const s = mk(nt.href ? 'a' : 'span', nt.href ? 'note-link' : '', g);
+        s.style.left = nt.x + 'px'; s.textContent = nt.text;
+        if (nt.href) { s.href = nt.href; s.target = '_blank'; s.rel = 'noopener'; }
+      }
+    } else {
+      for (let x = 0; x < L.width - 600; x += 1400) {
+        const s = mk('span', '', g); s.style.left = (x + 40) + 'px'; s.textContent = L.label;
+      }
     }
 
     // The world loops: draw a copy of the level on each side so you never see an edge.
@@ -1502,6 +1512,10 @@
   document.getElementById('list-btn').addEventListener('click', e => { e.currentTarget.blur(); toggleList(true); });
   document.getElementById('list-close').addEventListener('click', () => toggleList(false));
   document.getElementById('list-name').textContent = S.name;
+  if (S.linkedin) {   // contact link under the name
+    const a = mk('a', 'list-contact', null); a.href = S.linkedin; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'LinkedIn ↗';
+    document.getElementById('list-name').after(a);
+  }
   const ul = document.getElementById('list-items');
   S.projects.forEach(p => {
     const li = mk('li', '', ul);
