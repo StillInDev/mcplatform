@@ -129,8 +129,9 @@
       const tags = text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
       const top = tags.offsetTop - 70;   // the island's walkable surface; its rock clears the tags line
       const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;   // phone-shaped projects hang tall
-      // the painting hovers above the island (you can walk under it), with the info door tucked in beside it
-      const LIFT = 46;
+      // the painting hovers above the island, its bottom higher than the door's top, so you have to
+      // jump on purpose to get in (walking past or up to the door won't pull you in)
+      const LIFT = 118 + 24;   // door height + a gap
       const ix = x - 10;
       let cx = ix + 18;
       painting(p, cx, pw, ph, top - LIFT).classList.add('hover');
@@ -151,13 +152,13 @@
 
   // A project painting (a hole you dive into): opens the live build, or the info room if there is none.
   // In the hub paintings share a bottom edge at y=740, so you can always walk underneath them; on an
-  // island the painting stands on the surface (`bottom`) and its label goes above it.
+  // island the painting hovers high above the surface (`bottom`), so its label goes just underneath it.
   function painting(p, x, w, h, bottom = 740) {
     const art = pic({ x, y: bottom - h, w, h, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'painting' });
     art.style.setProperty('--c', p.color);
     L.art.set(art, { slug: p.slug, go: p.url ? () => { window.location.href = p.url; } : () => { location.hash = '#/p/' + p.slug; } });
     const label = p.url ? 'jump in: ' + (p.verb || 'visit') : 'jump in: info';
-    text({ x: x + w / 2 - 44, y: bottom === 740 ? 752 : bottom - h - 26, size: 13, cls: 'mono ghost', solid: false, text: label });
+    text({ x: x + w / 2 - 44, y: bottom === 740 ? 752 : bottom + 6, size: 13, cls: 'mono ghost', solid: false, text: label });
     return art;
   }
 
