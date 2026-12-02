@@ -164,9 +164,11 @@
     }
 
     const endX = START + n * GAP;
-    // "more soon." is a warp: touch it to fall into the endless tunnel
-    const sign = text({ x: endX, y: 650, size: 44, cls: 'outline warp-sign', text: 'more soon.' });
-    const vx = endX + sign.offsetWidth / 2, vy = 650 + sign.offsetHeight / 2;
+    // "more soon." is a warp: touch it to fall into the endless tunnel. It hangs high enough that the
+    // swirl clears your head, so you can walk underneath it along the floor without being pulled in.
+    const SIGN_Y = 570;
+    const sign = text({ x: endX, y: SIGN_Y, size: 44, cls: 'outline warp-sign', text: 'more soon.' });
+    const vx = endX + sign.offsetWidth / 2, vy = SIGN_Y + sign.offsetHeight / 2;
     L.warp = { el: sign, vortex: deco('vortex', vx - 120, vy - 120, vortexSVG(), false) };
     L.width = endX + 500;
     // notes on the floor, from the start: where to go, and how to reach me
@@ -1621,8 +1623,8 @@
   // "more soon." at the end of the hub: touching it starts the warp
   function warpTouched() {
     const w = L.warp;
-    // the sign floats above the floor; the space under it counts too, so walking into it works
-    return w && me.x + me.w > w.x + 10 && me.x < w.x + w.w - 10 && me.y + me.h > w.y && me.y < GROUND;
+    // only the sign itself counts: walking along the floor underneath it doesn't pull you in
+    return w && me.x + me.w > w.x + 10 && me.x < w.x + w.w - 10 && me.y + me.h > w.y && me.y < w.y + w.h;
   }
   // The vortex: three spiral arms that twist slowly around "more soon.", and spin up into a whirl
   // that wrings space when it takes you in or spits you back out.
