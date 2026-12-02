@@ -30,6 +30,7 @@
   let solids = [];   // room screenshots: solid boxes you can stand on and cling to
   let holes = [];    // hub paintings: touch one and you dive in
   let dive = null, leaving = false;   // leaving: a dive sent us to another page
+  let emerge = null;                  // coming back out of a painting
   const viewport = document.getElementById('viewport');
   let aimEl = null, aimLine = null;
   const keys = {}, touch = {};
@@ -117,29 +118,40 @@
 
     text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
 
-    // each slot: tags / name / a one-line description whose words climb like a ladder, and above them a
-    // floating island holding the painting (jump in to play) and the door to the project's info room
-    const START = 980, GAP = 800;
-    S.projects.forEach((p, i) => {
-      const x = START + i * GAP;
+    // Every project gets the same slot: tags / name / a one-line description whose words climb like a
+    // ladder, and above them a floating island (all the same width, all at the same height) holding the
+    // painting (jump in to play) and the door to the project's info room. The gap between islands is a
+    // running double jump, so you can hop from project to project; each island bobs on its own rhythm.
+    const ISLAND_W = 18 + 250 + 14 + 76 + 18;   // margin, painting space, gap, door, margin
+    const ISLAND_GAP = 210;                     // edge to edge: a comfortable running double jump
+    const START = 980, GAP = ISLAND_W + ISLAND_GAP;
+    const slots = S.projects.map((p, i) => {
+      const x = START + i * GAP + 10;
       const short = p.short || (p.blurb || '').split(/(?<=\.)\s/)[0];
       const desc = text({ x, bottom: 768, w: 330, size: 21, lh: 2.3, cls: 'para', text: short });
       const title = text({ x, y: 0, w: 360, size: 54, cls: 'display', color: p.color, text: p.title });
       title.style.top = (desc.offsetTop - title.offsetHeight - 6) + 'px';
       const tags = text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
-      const top = tags.offsetTop - 70;   // the island's walkable surface; its rock clears the tags line
-      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;   // phone-shaped projects hang tall
-      // the painting hovers above the island, its bottom higher than the door's top, so you have to
-      // jump on purpose to get in (walking past or up to the door won't pull you in)
-      const LIFT = 118 + 24;   // door height + a gap
-      const ix = x - 10;
-      let cx = ix + 18;
-      painting(p, cx, pw, ph, top - LIFT).classList.add('hover');
-      cx += pw + 14;
-      door({ x: cx, floor: top, label: 'info', color: p.color, slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
-      cx += 76 + 18;
-      island({ x: ix, top, w: cx - ix, cls: (ROOM_THEMES[p.slug] || {}).island || '' });
+      return { p, i, x, tagsTop: tags.offsetTop };
     });
+    // one shared height: the island's rock clears the highest tags line of any project
+    const top = Math.min(...slots.map(s => s.tagsTop)) - 70;
+    // the painting hovers above the island, its bottom higher than the door's top, so you have to
+    // jump on purpose to get in (walking past or up to the door won't pull you in)
+    const LIFT = 118 + 24;   // door height + a gap
+    for (const { p, i, x } of slots) {
+      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;   // phone-shaped projects hang tall
+      const ix = x - 10;
+      const art = painting(p, ix + 18 + (250 - pw) / 2, pw, ph, top - LIFT);
+      art.classList.add('hover');
+      art.style.animationDuration = (2.6 + rnd(i, 31) * 1.8).toFixed(2) + 's';   // each painting floats out of step
+      art.style.animationDelay = (-rnd(i, 32) * 3).toFixed(2) + 's';
+      L.art.get(art).floor = top;
+      const d = door({ x: ix + 18 + 250 + 14, floor: top, label: 'info', color: p.color, slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
+      const isl = island({ x: ix, top, w: ISLAND_W, cls: (ROOM_THEMES[p.slug] || {}).island || '' });
+      // bobbing: a few px up and down, each island with its own period and phase
+      L.bobs.push({ isl, door: d, art, label: art._label, amp: 9 + rnd(i, 33) * 5, period: 2.6 + rnd(i, 34) * 1.6, phase: rnd(i, 35) * 6.28, dy: 0 });
+    }
 
     const endX = START + n * GAP;
     text({ x: endX, y: 650, size: 44, cls: 'outline', text: 'more soon.' });
@@ -158,7 +170,7 @@
     art.style.setProperty('--c', p.color);
     L.art.set(art, { slug: p.slug, go: p.url ? () => { window.location.href = p.url; } : () => { location.hash = '#/p/' + p.slug; } });
     const label = p.url ? 'jump in: ' + (p.verb || 'visit') : 'jump in: info';
-    text({ x: x + w / 2 - 44, y: bottom === 740 ? 752 : bottom + 6, size: 13, cls: 'mono ghost', solid: false, text: label });
+    art._label = text({ x: x + w / 2 - 44, y: bottom === 740 ? 752 : bottom + 6, size: 13, cls: 'mono ghost', solid: false, text: label });
     return art;
   }
 
@@ -656,8 +668,8 @@
     dive = null; leaving = false;
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
-    L = { doors: [], art: new Map(), vines: [], width: 2000, near: null, label: '' };
-    me.swing = null; me.vineCd = 0;
+    L = { doors: [], art: new Map(), vines: [], bobs: [], width: 2000, near: null, label: '' };
+    me.swing = null; me.vineCd = 0; emerge = null;
 
     const spawn = p ? buildRoom(p) : buildHub();
     L.width = Math.max(L.width, 2400);
@@ -698,10 +710,16 @@
     document.title = p ? `${p.title} · ${S.name}` : `${S.name} · projects`;
 
     collect();
+    linkBobs();
     resize();
-    cam = camTarget();
     if (p) lastSlug = p.slug;
     busy = false;
+    // back from a live game (Back, or the eject button): come out of that project's painting
+    let back = null;
+    try { back = sessionStorage.getItem('emerge'); sessionStorage.removeItem('emerge'); } catch (e) {}
+    const h = back && holes.find(h => h.slug === back);
+    if (h) startEmerge(h);
+    cam = camTarget();
     requestAnimationFrame(() => fade.classList.add('off'));
   }
 
@@ -715,7 +733,8 @@
                h, solid: e.classList.contains('solid') };
     });
     solids = platforms.filter(p => p.solid);
-    holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go }));
+    holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go,
+                                              floor: info.floor ?? GROUND }));   // floor: what you land on below it
   }
 
   // ---------- diving into a painting ----------
@@ -727,7 +746,8 @@
     if (busy) return;
     busy = true;
     lastSlug = h.slug;
-    try { sessionStorage.setItem('lastSlug', h.slug); } catch (e) {}   // so Back from a live game returns you here
+    // so Back from a live game returns you here, coming back out of this painting
+    try { sessionStorage.setItem('lastSlug', h.slug); sessionStorage.setItem('emerge', h.slug); } catch (e) {}
     dive = { h, t: 0, x0: me.x, y0: me.y, rippled: false, blurred: false };
     me.vx = me.vy = 0; me.cling = 0; me.wall = 0;
   }
@@ -778,11 +798,17 @@
   const JUMP = ['Space', 'KeyZ', 'KeyK'], UP = ['ArrowUp', 'KeyW'], ENTER = ['KeyE', 'Enter'], DOWN = ['ArrowDown', 'KeyS'];
   const GAME_KEYS = [...JUMP, ...UP, ...ENTER, ...DOWN, 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'];
 
+  // ↑ / W (and the on-screen ▲): go through a door you're standing at, otherwise jump.
+  // Space / Z / K always jump, so hopping off an island next to its door doesn't open the door.
   function pressUp() {
+    if (busy) return;
+    if (!me.swing && !clinging() && L.near) go(L.near);
+    else pressJump();
+  }
+  function pressJump() {
     if (busy) return;
     if (me.swing) letGo(true);
     else if (clinging()) wallJump();
-    else if (L.near) go(L.near);
     else if (!me.ground && me.coyote <= 0 && me.airJumps > 0) airJump();   // a fresh press in mid-air
     else me.buffer = P.buffer;
   }
@@ -797,6 +823,71 @@
   function pressDown() {
     if (me.swing) { letGo(false); return; }
     if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; }
+  }
+
+  // ---------- bobbing islands ----------
+  // Hub islands float up and down, each on its own rhythm, carrying their door and painting (and
+  // the ninja, if he's standing on one). The collision boxes move with them.
+  let bobT = 0;
+  function linkBobs() {
+    for (const b of L.bobs) {
+      b.plat = platforms.find(p => p.el === b.isl);
+      b.doorObj = L.doors.find(d => d.el === b.door);
+      b.hole = holes.find(h => h.el === b.art);
+      b.doorFloor = b.doorObj.floor;
+    }
+  }
+  function bobStep(dt) {
+    bobT += dt;
+    for (const b of L.bobs) {
+      const dy = b.amp * Math.sin(2 * Math.PI * bobT / b.period + b.phase), delta = dy - b.dy;
+      if (Math.abs(delta) < 0.01) continue;
+      b.dy = dy;
+      if (b.plat) b.plat.y += delta;
+      if (b.doorObj) b.doorObj.floor += delta;
+      if (b.hole) { b.hole.y += delta; b.hole.floor += delta; }
+      if (me.on && me.on === b.plat) me.y += delta;   // ride along
+      b.isl.style.marginTop = dy + 'px';
+      b.art.style.marginTop = dy + 'px';
+      if (b.label) b.label.style.marginTop = dy + 'px';
+      b.door.style.marginBottom = (-dy) + 'px';
+    }
+  }
+
+  // ---------- coming back out of a painting ----------
+  // The reverse of a dive: the camera starts zoomed in on the painting, the canvas ripples, the ninja
+  // grows out of it toward you and drops down to land just below the painting.
+  const EMERGE = { grow: 0.4, drop: 0.45, zoom: 2.3, zoomOut: 1.0 };
+  function startEmerge(h) {
+    busy = true;
+    emerge = { h, t: 0, landed: false };
+    me.x = h.x + h.w / 2 - me.w / 2; me.y = h.y + h.h / 2 - me.h / 2;
+    me.vx = me.vy = 0; me.sx = me.sy = 0.2; me.el.style.opacity = 0;
+    h.el.classList.add('unripple');
+    setTimeout(() => h.el.classList.remove('unripple'), 700);
+  }
+  function updateEmerge(dt) {
+    const e = emerge, h = e.h;
+    e.t += dt;
+    const cx = h.x + h.w / 2 - me.w / 2, mid = h.y + h.h / 2 - me.h / 2, land = h.floor - me.h;
+    if (e.t < EMERGE.grow) {                    // grow out of the canvas toward you
+      const q = ease(e.t / EMERGE.grow);
+      me.x = cx; me.y = mid;
+      me.sx = me.sy = 0.2 + 0.8 * q;
+      me.el.style.opacity = Math.min(1, q * 1.5);
+    } else if (!e.landed) {                     // hop out and drop down below the painting
+      const q = Math.min(1, (e.t - EMERGE.grow) / EMERGE.drop);
+      me.x = cx; me.y = mid + (land - mid) * q * q - Math.sin(Math.PI * q) * 28;
+      me.sx = me.sy = 1; me.el.style.opacity = 1;
+      if (q >= 1) {
+        e.landed = true;
+        me.y = land; me.vy = 0; me.ground = true;
+        me.sx = 1.3; me.sy = 0.75;
+        dust(me.x + me.w / 2, me.y + me.h);
+        busy = false;                           // you can move while the camera finishes pulling back
+      }
+    }
+    if (e.t > EMERGE.grow + EMERGE.drop + EMERGE.zoomOut) emerge = null;
   }
 
   // ---------- vine swinging ----------
@@ -870,7 +961,8 @@
     if (GAME_KEYS.includes(e.code)) e.preventDefault();
     keys[e.code] = true;
     if (e.repeat) return;
-    if (JUMP.includes(e.code) || UP.includes(e.code)) pressUp();
+    if (JUMP.includes(e.code)) pressJump();
+    else if (UP.includes(e.code)) pressUp();
     else if (ENTER.includes(e.code) && L.near) go(L.near);
     else if (DOWN.includes(e.code)) pressDown();
   });
@@ -895,6 +987,7 @@
     const dir = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
     const jumpHeld = held(JUMP) || held(UP) || touch.j;
 
+    bobStep(dt);
     me.vineCd -= dt;
     if (me.swing) { swingStep(dt, dir); return; }
 
@@ -1000,8 +1093,9 @@
 
     tryGrab();
 
-    // touching a painting from any side pulls you in
-    for (const h of holes) {
+    // jumping into a painting pulls you in (only while rising, so dropping past one while
+    // hopping between islands doesn't send you into its game by accident)
+    if (me.vy < 0) for (const h of holes) {
       if (me.x + me.w > h.x + 6 && me.x < h.x + h.w - 6 && me.y + me.h > h.y + 6 && me.y < h.y + h.h - 6) { startDive(h); break; }
     }
 
@@ -1043,6 +1137,7 @@
     if (!paused && walkers.length) updateWalkers(dt);
     if (!paused && monkey) { updateMonkey(dt / 2); updateMonkey(dt / 2); }
     if (dive) updateDive(dt);
+    if (emerge) updateEmerge(dt);
     if (L.vines.length) updateVines(dt, now / 1000);
 
     // which door are we standing in front of?
@@ -1061,7 +1156,7 @@
 
     // squash & stretch springs back
     const r = Math.min(1, dt * 14);
-    if (!dive) { me.sx += (1 - me.sx) * r; me.sy += (1 - me.sy) * r; }
+    if (!dive && !(emerge && !emerge.landed)) { me.sx += (1 - me.sx) * r; me.sy += (1 - me.sy) * r; }
     const isClinging = me.cling > 0 && me.wall !== 0;
     me.el.classList.toggle('cling', isClinging);
     aimEl.classList.toggle('on', isClinging);
@@ -1073,10 +1168,14 @@
       : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8;
     me.el.style.transform = `translate(${me.x}px, ${me.y}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
-    if (dive) {
-      // zoom in on the painting, following the ninja as he goes over the lip
-      const k = ease(Math.min(1, dive.t / 0.8)), z = 1 + (DIVE.zoom - 1) * k, vs = scale * z;
-      const h = dive.h, fx = (me.x + me.w / 2) * 0.5 + (h.x + h.w / 2) * 0.5, fy = (me.y + me.h / 2) * 0.5 + (h.y + h.h / 2) * 0.5;
+    if (dive || emerge) {
+      // dive: zoom in on the painting, following the ninja as he goes over the lip.
+      // emerge: start zoomed in on the painting and pull back as he comes out of it.
+      if (emerge) cam += (camTarget() - cam) * Math.min(1, dt * 6);
+      const k = dive ? ease(Math.min(1, dive.t / 0.8))
+        : 1 - ease(Math.min(1, Math.max(0, emerge.t - EMERGE.grow * 0.5) / (EMERGE.grow * 0.5 + EMERGE.drop + EMERGE.zoomOut)));
+      const z = 1 + (DIVE.zoom - 1) * k, vs = scale * z;
+      const h = (dive || emerge).h, fx = (me.x + me.w / 2) * 0.5 + (h.x + h.w / 2) * 0.5, fy = (me.y + me.h / 2) * 0.5 + (h.y + h.h / 2) * 0.5;
       // where the focus point sits on screen without zoom, slid toward screen centre as we zoom
       const sx0 = (fx - cam) * scale, sy0 = fy * scale + offY;
       const sx = sx0 + (innerWidth / 2 - sx0) * k, sy = sy0 + (innerHeight / 2 - sy0) * k;
@@ -1166,7 +1265,7 @@
   // number of frames, independent of the screen's refresh rate (or a hidden tab).
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
-      me, keys, get L() { return L; },
+      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; },
       tick(n = 1, dt = 1 / 60) {
         for (let i = 0; i < n; i++) {
           if (!paused && !busy) { step(dt / 2); step(dt / 2); }

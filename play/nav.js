@@ -52,7 +52,8 @@
       `<a href="${home}#/" aria-label="Eject: back to the portfolio">${EJECT}<span>back to portfolio</span></a>` +
       `<a href="${home}#/p/${g.slug}" aria-label="About this project">${DOC}<span>about this project</span></a>`;
     // land back in front of this project's painting
-    nav.firstChild.addEventListener('click', () => { try { sessionStorage.setItem('lastSlug', g.slug); } catch (e) {} });
+    // (and come back out of it: the hub plays its coming-out-of-the-painting animation)
+    nav.firstChild.addEventListener('click', () => { try { sessionStorage.setItem('lastSlug', g.slug); sessionStorage.setItem('emerge', g.slug); } catch (e) {} });
     // Edge detection: a label is centred under its button, so near the screen's left edge it would be
     // cut off. Just before it shows, measure it and slide it back inside the screen (8px margin).
     nav.querySelectorAll('a').forEach(a => {

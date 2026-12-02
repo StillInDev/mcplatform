@@ -108,6 +108,10 @@ html, body {
 #viewport { transition: filter .3s ease; }
 #viewport.blur { filter: blur(10px) saturate(1.3); }
 
+/* coming back out of a painting: the canvas ripples and settles (the dive's wobble, played backwards) */
+.pic.painting.unripple::after { animation: ring .55s ease-out reverse forwards; }
+.pic.painting.unripple img, .pic.painting.unripple .fallback { animation: wobble .55s ease-out reverse both; }
+
 /* a painting floating above its island bobs gently, with a soft shadow on the ground below it */
 .pic.painting.hover { animation: hover 3.2s ease-in-out infinite; }
 @keyframes hover { 50% { translate: 0 -5px; } }
