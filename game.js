@@ -115,22 +115,27 @@
 
     text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
 
-    // each slot: [tags / name / description][painting], then a wide gap so the next title isn't read as this painting's
-    const START = 980, GAP = 1020;
+    // each slot: tags / name / a one-line description whose words climb like a ladder, and above them a
+    // floating island holding the painting (jump in to play) and the door to the project's info room
+    const START = 980, GAP = 800;
     S.projects.forEach((p, i) => {
       const x = START + i * GAP;
-      // in front of the painting: tags, name, and a one-line description whose words climb like a ladder
       const short = p.short || (p.blurb || '').split(/(?<=\.)\s/)[0];
       const desc = text({ x, bottom: 768, w: 330, size: 21, lh: 2.3, cls: 'para', text: short });
-      const title = text({ x, y: 0, w: 340, size: 54, cls: 'display', color: p.color, text: p.title });
+      const title = text({ x, y: 0, w: 360, size: 54, cls: 'display', color: p.color, text: p.title });
       title.style.top = (desc.offsetTop - title.offsetHeight - 6) + 'px';
-      text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
-      // phone-shaped projects hang as tall paintings; all paintings share a bottom edge at y=740
-      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
-      // the painting is the game (jump in to play); the door beside it leads to the project's info room
-      const px = x + 400 + (250 - pw) / 2;
-      painting(p, px, pw, ph);
-      door({ x: x + 700, label: 'info', color: p.color, slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
+      const tags = text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
+      const top = tags.offsetTop - 70;   // the island's walkable surface; its rock clears the tags line
+      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;   // phone-shaped projects hang tall
+      // the painting hovers above the island (you can walk under it), with the info door tucked in beside it
+      const LIFT = 46;
+      const ix = x - 10;
+      let cx = ix + 18;
+      painting(p, cx, pw, ph, top - LIFT).classList.add('hover');
+      cx += pw + 14;
+      door({ x: cx, floor: top, label: 'info', color: p.color, slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
+      cx += 76 + 18;
+      island({ x: ix, top, w: cx - ix, cls: (ROOM_THEMES[p.slug] || {}).island || '' });
     });
 
     const endX = START + n * GAP;
@@ -208,10 +213,14 @@
       front(picX) {
         for (let i = 0, x = 20; x < picX + 60; i++, x += 90 + rnd(i, 7) * 140) {
           const len = 120 + rnd(i, 8) * 260;
+          // leaves at uneven gaps, on the left, the right or both sides, each a slightly different size
           let leaves = '';
-          for (let y = 30; y < len; y += 34) {
-            const s = y % 68 ? 1 : -1;
-            leaves += `<path d="M10 ${y} q ${14 * s} -10 ${22 * s} 2 q ${-10 * s} 8 ${-22 * s} -2z" fill="${y % 3 ? '#2f8f4e' : '#3fa45c'}"/>`;
+          for (let j = 0, y = 18 + rnd(i, 14) * 24; y < len; j++, y += 14 + rnd(i * 31 + j, 15) * 38) {
+            const r = rnd(i * 31 + j, 16), sides = r < 0.3 ? [-1] : r < 0.6 ? [1] : [-1, 1];
+            for (const s of sides) {
+              const k = 0.7 + rnd(i * 31 + j, 17 + s) * 0.6, col = rnd(i * 31 + j, 19 + s) < 0.5 ? '#2f8f4e' : '#3fa45c';
+              leaves += `<path d="M10 ${y.toFixed(1)} q ${(14 * s * k).toFixed(1)} ${(-10 * k).toFixed(1)} ${(22 * s * k).toFixed(1)} ${(2 * k).toFixed(1)} q ${(-10 * s * k).toFixed(1)} ${(8 * k).toFixed(1)} ${(-22 * s * k).toFixed(1)} ${(-2 * k).toFixed(1)}z" fill="${col}"/>`;
+            }
           }
           deco('vine', x, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path d="M10 0 q ${(rnd(i, 9) - 0.5) * 30} ${len / 2} 0 ${len}" stroke="#2a6b3a" stroke-width="3" fill="none"/>${leaves}</svg>`, false);
         }
@@ -235,29 +244,26 @@
     const liveDoor = (x) => door({ x, label: p.verb ? p.verb + ' ↗' : 'visit site ↗', color: p.color, go: () => { window.location.href = p.url; } });
     const theme = ROOM_THEMES[p.slug] || {};
 
-    // tags, then the project name, stacked above the description (whose last line sits near the floor);
-    // the description's words climb like a ladder up toward the floating island
-    const tx = 220;
-    const desc = text({ x: tx, bottom: 764, w: 760, size: 22, lh: 2.15, cls: 'para', text: p.blurb });
-    const title = text({ x: tx, y: 0, size: 84, cls: 'display', color: p.color, text: p.title });
-    title.style.top = (desc.offsetTop - title.offsetHeight - 2) + 'px';
-    const tags = text({ x: tx + 2, y: title.offsetTop - 24, size: 15, cls: 'mono', text: [p.year, ...(p.tags || [])].join(' · ') });
+    // front: the project's painting (jump in to play), then the door back to the hub
+    let doorX = 40;
+    if (p.url) {
+      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
+      painting(p, 40, pw, ph);
+      doorX = 40 + pw + 60;
+    }
+    door({ x: doorX, label: '← all projects', go: () => { location.hash = '#/'; } });
+    const spawnX = doorX + 96;
+    const tx = doorX + 200;
 
-    // Above the description, a floating island holding the project's painting (jump in to play)
-    // and the door back to the hub. Reach it by climbing the description and the title.
-    const top = tags.offsetTop - 74;   // the island's walkable surface; its rock clears the tags line
-    const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
-    const ix = tx + 120;
-    let cx = ix + 40;
-    if (p.url) { painting(p, cx, pw, ph, top); cx += pw + 56; }
-    door({ x: cx, floor: top, label: '← all projects', go: () => { location.hash = '#/'; } });
-    cx += 76 + 40;
-    island({ x: ix, top, w: cx - ix, cls: theme.island || '' });
-    const spawnX = 110;
+    // tags, then the project name, stacked above the description (whose last line sits near the floor)
+    const desc = text({ x: tx, bottom: 762, w: 700, size: 27, lh: 2.3, cls: 'para', text: p.blurb });
+    const title = text({ x: tx, y: 0, size: 110, cls: 'display', color: p.color, text: p.title });
+    title.style.top = (desc.offsetTop - title.offsetHeight - 4) + 'px';
+    text({ x: tx + 2, y: title.offsetTop - 26, size: 17, cls: 'mono', text: [p.year, ...(p.tags || [])].join(' · ') });
 
     // Screenshots are solid blocks (stand on top, cling to the sides). They hang high enough
     // that you can always walk underneath, and the gaps between them are wall-jump shafts.
-    const picX = Math.max(right(desc), right(title), cx) + 140;
+    const picX = Math.max(right(desc), right(title)) + 140;
     if (theme.front) theme.front(picX);
     const main = p.portrait ? { w: 210, h: 420, y: 300 } : { w: 440, h: 254, y: 470 };
     text({ x: picX, y: main.y - 30, size: 15, cls: 'mono ghost', solid: false, text: 'screenshot ↓' });
@@ -278,9 +284,9 @@
       liveDoor(end + 160);
       end += 420;
     }
-    L.width = end + 260;
+    L.width = Math.max(end + 260, 2400);   // load() never makes a level narrower than 2400; scenery must reach the end
     if (theme.floor) theme.floor(L.width);
-    L.label = `${p.title}  ·  ${p.url ? 'the painting and the far door open the live site' : 'climb to the door to go back'}`;
+    L.label = `${p.title}  ·  ${p.url ? 'the painting and the far door open the live site' : 'back door is on the left'}`;
     return spawnX;
   }
 

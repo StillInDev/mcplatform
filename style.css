@@ -108,7 +108,12 @@ html, body {
 #viewport { transition: filter .3s ease; }
 #viewport.blur { filter: blur(10px) saturate(1.3); }
 
-/* ---------- floating island (a one-way ledge) in the project rooms ---------- */
+/* a painting floating above its island bobs gently, with a soft shadow on the ground below it */
+.pic.painting.hover { animation: hover 3.2s ease-in-out infinite; }
+@keyframes hover { 50% { translate: 0 -5px; } }
+@media (prefers-reduced-motion: reduce) { .pic.painting.hover { animation: none; } }
+
+/* ---------- floating island (a one-way ledge) ---------- */
 .island { position: absolute; z-index: 6; pointer-events: none; filter: drop-shadow(0 10px 8px rgba(23,20,15,.22)); }
 .island svg { display: block; overflow: visible; }
 .island .rock { fill: #7a6449; }
