@@ -572,3 +572,56 @@ html, body {
   font: 700 13px var(--mono); letter-spacing: .12em; text-transform: uppercase; opacity: 0; }
 #secret-toast.on { animation: toast 2.2s ease-out forwards; }
 @keyframes toast { 10% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -6px); } }
+
+/* ---------- the technical version: the graduation cap, the blueprint room, the tech doc ---------- */
+.cap-pickup { position: absolute; width: 64px; height: 62px; z-index: 6; cursor: pointer; text-align: center;
+  animation: capbob 2.6s ease-in-out infinite; }
+.cap-pickup span { display: block; font: 700 11px var(--mono); letter-spacing: .1em; color: var(--accent); margin-top: 2px; }
+.cap-pickup.flying { animation: none; transition: transform .45s cubic-bezier(.3, .8, .3, 1); }
+.cap-pickup.flying span { opacity: 0; }
+@keyframes capbob { 50% { translate: 0 -8px; rotate: -4deg; } }
+.cap-pickup .board, #player .cap .board { fill: #17140f; stroke: var(--paper); stroke-width: 2; stroke-linejoin: round; }
+.cap-pickup .crown, #player .cap .crown { fill: #2c2721; stroke: var(--paper); stroke-width: 1.5; }
+.cap-pickup .tassel, #player .cap .tassel { fill: var(--accent); stroke: var(--accent); stroke-width: 2.5; fill-opacity: 1; }
+.cap-pickup path.tassel, #player .cap path.tassel { fill: none; }
+#player .cap { position: absolute; left: -11px; top: -21px; width: 48px; display: none; pointer-events: none; }
+#player .cap svg { display: block; width: 48px; height: auto; }
+#player.capped .cap { display: block; }
+
+.deco.blueprint { width: 100%; height: 820px; z-index: -2;
+  background-color: #e9eef5;
+  background-image: linear-gradient(rgba(40, 90, 160, .10) 1px, transparent 1px), linear-gradient(90deg, rgba(40, 90, 160, .10) 1px, transparent 1px),
+                    linear-gradient(rgba(40, 90, 160, .05) 1px, transparent 1px), linear-gradient(90deg, rgba(40, 90, 160, .05) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px; }
+.block.tech-sub { color: #2f5a99; font-weight: 700; letter-spacing: .08em; }
+.arch-wrap { position: absolute; z-index: 1; pointer-events: none; }
+.arch-wrap svg, #techdoc .td-arch svg { overflow: visible; }
+.arch .edge-label { font: 600 12px var(--mono); fill: var(--ink); paint-order: stroke; stroke: #e9eef5; stroke-width: 5px; stroke-linejoin: round; }
+.arch-box { position: absolute; z-index: 2; box-sizing: border-box; padding: 9px 12px; border: 2.5px solid var(--c, var(--ink)); border-radius: 8px;
+  background: #fbfaf6; box-shadow: 5px 5px 0 rgba(23, 20, 15, .85); }
+.arch-box b { display: block; font: 800 17px/1.1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
+.arch-box small { display: block; margin-top: 5px; font: 500 11px/1.2 var(--mono); color: #5d6b80; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arch-box.stood { background: #fff; box-shadow: 3px 3px 0 var(--c, var(--ink)); }
+.block.tech-note::before { content: "● "; color: var(--accent); }
+
+#tech-btn { margin-left: auto; margin-right: 10px; }
+#tech-btn[hidden] { display: none; }
+#techdoc { position: fixed; inset: 0; z-index: 15; background: var(--paper); overflow: auto;
+  user-select: text; -webkit-user-select: text; touch-action: auto; }
+#techdoc[hidden] { display: none; }
+#techdoc-close { pointer-events: auto; font: 700 13px var(--mono); background: var(--paper); color: var(--ink); border: 2px solid var(--ink);
+  padding: 6px 12px; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); }
+#techdoc-close:hover { background: var(--ink); color: var(--paper); }
+#techdoc .td-kicker { margin-top: 28px; font: 700 12px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #2f5a99; }
+#techdoc h1 { font-size: clamp(40px, 8vw, 76px); font-weight: 900; letter-spacing: -0.04em; margin: 6px 0 18px; }
+#techdoc h2 { font: 800 13px var(--mono); letter-spacing: .14em; text-transform: uppercase; margin: 38px 0 14px; padding-top: 14px; border-top: 2px solid var(--ink); }
+#techdoc .td-summary { font-size: 19px; line-height: 1.55; max-width: 62ch; }
+#techdoc .td-stack { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+#techdoc .td-stack span { font: 600 12px var(--mono); padding: 5px 10px; border: 1.5px solid var(--ink); border-radius: 999px; }
+#techdoc .td-arch { overflow-x: auto; padding: 10px 4px 16px; background: #e9eef5; border-radius: 10px; }
+#techdoc .doc-box rect { fill: #fbfaf6; stroke: var(--c); stroke-width: 2.5; }
+#techdoc .doc-box .b-label { font: 800 16px var(--serif); fill: var(--ink); }
+#techdoc .doc-box .b-sub { font: 500 11px var(--mono); fill: #5d6b80; }
+#techdoc .td-notes { padding-left: 20px; }
+#techdoc .td-notes li { font-size: 17px; line-height: 1.55; margin: 0 0 12px; max-width: 64ch; }
+#techdoc .td-notes li::marker { color: var(--accent); }
