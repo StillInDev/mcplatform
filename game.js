@@ -191,6 +191,20 @@
 
   // the ninja's jelly body: spring stiffness and damping for squash & stretch, and the squat shape
   const JELLY = { k: 340, c: 13, squatX: 1.28, squatY: 0.64 };
+  // Takeoff: start squashed with the body already springing upward, so the spring overshoots into a
+  // tall stretch and wobbles out: a crouch-and-spring read with no delay on the jump itself.
+  function squishJump(power = 1) {
+    me.sx = 1 + 0.3 * power; me.sy = 1 - 0.3 * power;
+    me.svx = -9 * power; me.svy = 13 * power;
+    me.landHold = 0;
+  }
+  // Landing: squash flat by how hard you hit (k 0..1), hold it a moment on big landings, then the
+  // spring bounces you back up with a jiggle.
+  function squishLand(k) {
+    me.sx = 1 + 0.5 * k; me.sy = 1 - 0.42 * k;
+    me.svx = 0; me.svy = 0;
+    me.landHold = 0.07 * k; me.landX = me.sx; me.landY = me.sy;
+  }
 
   // ---------- vines: soft ropes ----------
   // Each vine is a chain of points (a verlet rope) hanging from a pivot at the top of the room. It
@@ -797,7 +811,7 @@
     me.vy = -P.wj * Math.sin(a);
     me.face = -me.wall;
     me.cling = 0; me.wall = 0; me.lock = P.wjLock; me.wj = true; me.buffer = 0;
-    me.sx = 0.72; me.sy = 1.32;
+    squishJump(1);
   }
   // While clinging (holding toward the wall), pressing up launches you off along the aim line.
   const clinging = () => me.cling > 0 && me.wall !== 0;
@@ -833,7 +847,7 @@
     me.airJumps--;
     me.vy = -P.jump * P.airJump;
     me.wj = false; me.buffer = 0; me.on = null;
-    me.sx = 0.7; me.sy = 1.35;
+    squishJump(0.75);   // a smaller, snappier squish in mid-air
     dust(me.x + me.w / 2, me.y + me.h);
   }
   function pressDown() {
@@ -1050,7 +1064,7 @@
       const sp = Math.hypot(me.vx, me.vy);   // a big swing is a big leap, not a slingshot across the room
       if (sp > SW.maxFling) { me.vx *= SW.maxFling / sp; me.vy *= SW.maxFling / sp; }
       me.lock = 0.15; me.wj = true;   // let the fling carry before steering and the speed cap kick in
-      me.sx = 0.72; me.sy = 1.32;
+      squishJump(0.9);
     }
   }
 
@@ -1134,7 +1148,7 @@
 
     if (me.buffer > 0 && me.coyote > 0) {
       me.vy = -P.jump; me.buffer = 0; me.coyote = 0; me.ground = false; me.on = null;
-      me.sx = 0.72; me.sy = 1.32;
+      squishJump(1);
     }
 
     // short hop when you let go early (not for wall jumps: you launched with an arrow, not the jump key)
@@ -1212,18 +1226,18 @@
       if (me.x + me.w > h.x + 6 && me.x < h.x + h.w - 6 && me.y + me.h > h.y + 6 && me.y < h.y + h.h - 6) { startDive(h); break; }
     }
 
-    if (me.ground && !wasGround && impact > 300) {
-      const k = Math.min(1, impact / 1100);
-      me.sx = 1 + 0.35 * k; me.sy = 1 - 0.3 * k;
-      dust(me.x + me.w / 2, me.y + me.h);
+    if (me.ground && !wasGround && impact > 200) {
+      const k = Math.min(1, (impact - 200) / 900);
+      squishLand(k);
+      dust(me.x + me.w / 2, me.y + me.h, k > 0.6 ? 9 : 5);   // hard landings kick up a wider puff
     }
   }
 
-  function dust(x, y) {
-    for (let i = 0; i < 5; i++) {
+  function dust(x, y, n = 5) {
+    for (let i = 0; i < n; i++) {
       const d = mk('i', 'dust', root);
       d.style.left = (x - 3) + 'px'; d.style.top = (y - 6) + 'px';
-      d.style.setProperty('--dx', ((i - 2) * 9) + 'px');
+      d.style.setProperty('--dx', ((i - (n - 1) / 2) * (n > 5 ? 12 : 9)) + 'px');
       setTimeout(() => d.remove(), 460);
     }
   }
@@ -1278,7 +1292,8 @@
     if (!dive && !(emerge && !emerge.landed) && !warpIn) {
       const squat = (held(DOWN) || touch.d) && me.ground && !me.swing && !busy;
       let tx = 1, ty = 1;
-      if (squat) { tx = JELLY.squatX; ty = JELLY.squatY; }
+      if (me.landHold > 0) { me.landHold -= dt; tx = me.landX; ty = me.landY; me.svx = me.svy = 0; }   // the landing squash, held a beat
+      else if (squat) { tx = JELLY.squatX; ty = JELLY.squatY; }
       else if (!me.ground && !me.swing) { const f = Math.min(1, Math.abs(me.vy) / P.fall); tx = 1 - 0.08 * f; ty = 1 + 0.14 * f; }
       const h = Math.min(dt, 1 / 30);
       me.svx = (me.svx || 0) + ((tx - me.sx) * JELLY.k - (me.svx || 0) * JELLY.c) * h; me.sx += me.svx * h;
