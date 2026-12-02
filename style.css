@@ -108,39 +108,49 @@ html, body {
 #viewport { transition: filter .3s ease; }
 #viewport.blur { filter: blur(10px) saturate(1.3); }
 
-/* ---------- the fall room (3rd person, looking down the shaft) ---------- */
-#fall { position: fixed; inset: 0; z-index: 16; background: var(--ink); overflow: hidden; }
-#fall[hidden] { display: none; }
-.fall-scene { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 50%, #050403 0, var(--ink) 70%); }
-.fall-world { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-.fall-world > * { position: absolute; left: -280px; top: -280px; width: 560px; height: 560px; transform-origin: 50% 50%; }
-.fall-world .ring { border: 3px solid rgba(242,237,227,.6); z-index: 2; }
-.fall-world .ring.hot { border-color: var(--c); border-width: 5px; }
-.fall-world .fall-floor { display: flex; z-index: 0; outline: 4px solid var(--paper); }
-.fall-floor .pad {
-  flex: 1; display: grid; place-items: center;
-  font-family: var(--mono); font-weight: 700; font-size: 58px; letter-spacing: .1em;
-  transition: box-shadow .15s;
-}
-.fall-floor .pad + .pad { border-left: 6px solid var(--ink); }
-.fall-floor .pad.play { background: var(--c); color: var(--paper); }
-.fall-floor .pad.info { background: var(--paper); color: var(--ink); }
-.fall-floor .pad.aim { box-shadow: inset 0 0 0 12px var(--accent); }
-.fall-floor .pad.chosen { animation: chosen .5s ease-out; }
-@keyframes chosen { 0%, 60% { filter: brightness(1.5); } 100% { filter: none; } }
-.fall-world .shadow { left: -34px; top: -22px; width: 68px; height: 44px; border-radius: 50%; background: rgba(0,0,0,.6); filter: blur(4px); z-index: 1; }
+/* a painting floating above its island bobs gently, with a soft shadow on the ground below it */
+.pic.painting.hover { animation: hover 3.2s ease-in-out infinite; }
+@keyframes hover { 50% { translate: 0 -5px; } }
+@media (prefers-reduced-motion: reduce) { .pic.painting.hover { animation: none; } }
 
-/* the ninja seen from above and behind: head and scarf */
-.fall-world .ninja.back { left: -26px; top: -32px; width: 52px; height: 64px; z-index: 3; }
-.ninja.back .bod { position: absolute; inset: 0; background: var(--ink); border-radius: 24px 24px 16px 16px; box-shadow: 0 0 0 3px var(--paper); }
-.ninja.back .scarf { position: absolute; left: -4px; right: -4px; top: 22px; height: 10px; background: var(--accent); border-radius: 4px; }
-.ninja.back.land .bod { animation: squash .3s ease-out; }
-@keyframes squash { 30% { transform: scale(1.3, .75); } }
+/* ---------- floating island (a one-way ledge) ---------- */
+.island { position: absolute; z-index: 6; pointer-events: none; filter: drop-shadow(0 10px 8px rgba(23,20,15,.22)); }
+.island svg { display: block; overflow: visible; }
+.island .rock { fill: #7a6449; }
+.island .rock-shade { fill: #5f4c36; }
+.island .roots { stroke: #4b3a28; stroke-width: 3; fill: none; stroke-linecap: round; }
+.island .top { fill: #4fa35a; }
+.island.stone .rock { fill: #79756c; } .island.stone .rock-shade { fill: #5c5850; } .island.stone .top { fill: #9a958a; } .island.stone .roots { stroke: #3e3b36; }
+.island.brick .rock { fill: #9c5a3c; } .island.brick .rock-shade { fill: #7a432b; } .island.brick .top { fill: #8a8378; }
+.island.jungle .rock { fill: #6b5236; } .island.jungle .top { fill: #2f9a4f; } .island.jungle .roots { stroke: #2a6b3a; }
 
-.fall-hud { position: absolute; left: 0; right: 0; top: 7vh; text-align: center; z-index: 5; pointer-events: none; }
-.fall-title { font-weight: 900; font-size: clamp(32px, 6vh, 64px); letter-spacing: -0.03em; color: var(--paper); }
-.fall-hint { margin-top: 8px; font-family: var(--mono); font-size: 13px; letter-spacing: .14em; color: rgba(242,237,227,.6); }
-.fall-depth { position: absolute; right: 24px; top: 15vh; height: 70vh; width: 4px; background: var(--c); transform-origin: top; transform: scaleY(0); z-index: 5; }
+/* ---------- room scenery (never collides) ---------- */
+.deco { position: absolute; z-index: -1; pointer-events: none; }
+.deco.fg { z-index: 6; }
+.deco svg { display: block; overflow: visible; }
+
+/* Crypt Cards: dungeon flagstones along the floor, rubble heaped in front */
+.deco.crypt-floor { z-index: 1; height: 16px;
+  background: repeating-linear-gradient(90deg, #5b5750 0 46px, #3f3c37 46px 49px, #6a665e 49px 92px, #3f3c37 92px 95px);
+  border-top: 3px solid #2e2b27; }
+
+/* BulletIn: a cobblestone street and a lamp post giving off warm light */
+.deco.cobbles { z-index: 1; height: 22px; top: 820px !important;
+  background:
+    radial-gradient(ellipse 13px 8px at 14px 9px, #8d8579 85%, transparent 100%) 0 0 / 30px 17px,
+    radial-gradient(ellipse 13px 8px at 14px 9px, #75706a 85%, transparent 100%) 15px 17px / 30px 17px,
+    #3a3631; }
+.deco.lamp-glow { width: 300px; height: 300px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 214, 120, .45), rgba(255, 214, 120, .12) 45%, transparent 70%); }
+.deco.lamp-pool { z-index: 2; width: 240px; height: 40px; border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 226, 150, .55), transparent 70%); }
+
+/* Monka Bac: a jungle clearing */
+.deco.jungle { height: 820px; background: linear-gradient(180deg, rgba(14, 122, 76, .16), rgba(14, 122, 76, .05) 55%, rgba(14, 122, 76, .14)); }
+.deco.vine { transform-origin: top center; animation: sway 5s ease-in-out infinite alternate; }
+.deco.vine:nth-child(2n) { animation-duration: 6.5s; }
+@keyframes sway { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
+@media (prefers-reduced-motion: reduce) { .deco.vine { animation: none; } }
 
 /* wall-jump aim wedge (0°–60°), narrow end at the ninja */
 #aim { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; pointer-events: none; display: none; }
@@ -210,21 +220,21 @@ html, body {
   will-change: transform;
   z-index: 5;
 }
-#player .bod, .ninja .bod {
+#player .bod {
   position: absolute; inset: 0;
   background: var(--ink);
   border-radius: 9px 9px 6px 6px;
 }
-#player .eye, .ninja .eye {
+#player .eye {
   position: absolute; top: 10px;
   width: 5px; height: 8px;
   border-radius: 3px;
   background: var(--paper);
   animation: blink 4s infinite;
 }
-#player .eye.a, .ninja .eye.a { left: 11px; }
-#player .eye.b, .ninja .eye.b { left: 18px; }
-#player .scarf, .ninja .scarf {
+#player .eye.a { left: 11px; }
+#player .eye.b { left: 18px; }
+#player .scarf {
   position: absolute; left: -2px; right: -2px; top: 21px; height: 5px;
   background: var(--accent);
   border-radius: 2px;

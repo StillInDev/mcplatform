@@ -29,7 +29,7 @@
     color: #f2ede3; text-decoration: none; transition: background .15s; }
   #pf-nav a:hover, #pf-nav a:focus-visible { background: rgba(255,255,255,.16); outline: none; }
   #pf-nav svg { width: 20px; height: 20px; }
-  #pf-nav a span { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); white-space: nowrap;
+  #pf-nav a span { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(calc(-50% + var(--shift, 0px))); white-space: nowrap;
     padding: 4px 8px; border-radius: 6px; background: rgba(18,16,12,.9); color: #f2ede3; opacity: 0; pointer-events: none; transition: opacity .15s; }
   #pf-nav a:hover span, #pf-nav a:focus-visible span { opacity: 1; }
   @media (max-width: 600px) {
@@ -53,6 +53,19 @@
       `<a href="${home}#/p/${g.slug}" aria-label="About this project">${DOC}<span>about this project</span></a>`;
     // land back in front of this project's painting
     nav.firstChild.addEventListener('click', () => { try { sessionStorage.setItem('lastSlug', g.slug); } catch (e) {} });
+    // Edge detection: a label is centred under its button, so near the screen's left edge it would be
+    // cut off. Just before it shows, measure it and slide it back inside the screen (8px margin).
+    nav.querySelectorAll('a').forEach(a => {
+      const tip = a.querySelector('span');
+      const fit = () => {
+        tip.style.setProperty('--shift', '0px');
+        const r = tip.getBoundingClientRect(), m = 8, vw = document.documentElement.clientWidth;
+        const shift = Math.max(0, m - r.left) - Math.max(0, r.right - (vw - m));
+        tip.style.setProperty('--shift', shift + 'px');
+      };
+      a.addEventListener('mouseenter', fit);
+      a.addEventListener('focus', fit);
+    });
     // keep game key handlers from seeing clicks/keys aimed at the nav
     ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(t => nav.addEventListener(t, e => e.stopPropagation()));
     document.body.appendChild(nav);

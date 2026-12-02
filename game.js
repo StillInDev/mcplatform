@@ -29,9 +29,8 @@
                airJumps: 1 };                                      // double jump: refilled on landing and on a wall
   let solids = [];   // room screenshots: solid boxes you can stand on and cling to
   let holes = [];    // hub paintings: touch one and you dive in
-  let dive = null, fall = null;
+  let dive = null, leaving = false;   // leaving: a dive sent us to another page
   const viewport = document.getElementById('viewport');
-  const fallEl = document.getElementById('fall');
   let aimEl = null, aimLine = null;
   const keys = {}, touch = {};
 
@@ -71,15 +70,38 @@
     return b;
   }
 
+  // A door standing on the floor, or on a raised surface whose top is at y = o.floor.
   function door(o) {
     const d = mk('div', 'door', root);
+    const floor = o.floor ?? GROUND;
     d.style.left = o.x + 'px';
+    d.style.bottom = (H - floor) + 'px';
     if (o.color) d.style.setProperty('--door', o.color);
     mk('div', 'label', d).textContent = o.label;
     mk('div', 'knob', d);
     mk('div', 'prompt', d).textContent = '↑';
-    L.doors.push({ x: o.x, w: 76, el: d, go: o.go, slug: o.slug });
+    L.doors.push({ x: o.x, w: 76, floor, el: d, go: o.go, slug: o.slug });
     return d;
+  }
+
+  // A one-way ledge (land on it from above, like a word) drawn as a floating island of rock with a
+  // grassy top and roots hanging underneath. `top` is the walkable surface.
+  function island(o) {
+    const b = mk('div', 'island ledge ' + (o.cls || ''), root);
+    Object.assign(b.style, { left: o.x + 'px', top: o.top + 'px', width: o.w + 'px' });
+    const w = o.w, d = 48;   // rock hangs ~50px below the surface
+    const pts = [];
+    for (let i = 0; i <= 10; i++) {   // jagged underside, deepest in the middle
+      const t = i / 10, depth = d * Math.sin(Math.PI * t) * (0.75 + 0.25 * Math.sin(i * 2.3));
+      pts.push(`${(t * w).toFixed(1)},${(14 + depth).toFixed(1)}`);
+    }
+    b.innerHTML = `<svg width="${w}" height="${d + 30}" viewBox="0 0 ${w} ${d + 30}" aria-hidden="true">
+      <polygon class="rock" points="0,10 ${pts.join(' ')} ${w},10"/>
+      <polygon class="rock-shade" points="${w * 0.55},16 ${pts.slice(6).join(' ')} ${w},10"/>
+      <path class="roots" d="M${w * 0.3} 30 q -6 12 2 24 M${w * 0.62} 34 q 8 10 0 20 M${w * 0.45} 44 q -4 8 3 14"/>
+      <rect class="top" x="-2" y="0" width="${w + 4}" height="14" rx="7"/>
+    </svg>`;
+    return b;
   }
 
   // ---------- the hub ----------
@@ -95,23 +117,27 @@
 
     text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
 
-    // each slot: [tags / name / description][painting], then a wide gap so the next title isn't read as this painting's
-    const START = 980, GAP = 1020;
+    // each slot: tags / name / a one-line description whose words climb like a ladder, and above them a
+    // floating island holding the painting (jump in to play) and the door to the project's info room
+    const START = 980, GAP = 800;
     S.projects.forEach((p, i) => {
       const x = START + i * GAP;
-      // in front of the painting: tags, name, and a one-line description whose words climb like a ladder
       const short = p.short || (p.blurb || '').split(/(?<=\.)\s/)[0];
       const desc = text({ x, bottom: 768, w: 330, size: 21, lh: 2.3, cls: 'para', text: short });
-      const title = text({ x, y: 0, w: 340, size: 54, cls: 'display', color: p.color, text: p.title });
+      const title = text({ x, y: 0, w: 360, size: 54, cls: 'display', color: p.color, text: p.title });
       title.style.top = (desc.offsetTop - title.offsetHeight - 6) + 'px';
-      text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
-      // phone-shaped projects hang as tall paintings; all paintings share a bottom edge at y=740
-      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
-      const px = x + 400 + (250 - pw) / 2;
-      const art = pic({ x: px, y: 740 - ph, w: pw, h: ph, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'painting' });
-      art.style.setProperty('--c', p.color);
-      L.art.set(art, { slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
-      text({ x: px + pw / 2 - 30, y: 752, size: 13, cls: 'mono ghost', solid: false, text: 'jump in' });
+      const tags = text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
+      const top = tags.offsetTop - 70;   // the island's walkable surface; its rock clears the tags line
+      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;   // phone-shaped projects hang tall
+      // the painting hovers above the island (you can walk under it), with the info door tucked in beside it
+      const LIFT = 46;
+      const ix = x - 10;
+      let cx = ix + 18;
+      painting(p, cx, pw, ph, top - LIFT).classList.add('hover');
+      cx += pw + 14;
+      door({ x: cx, floor: top, label: 'info', color: p.color, slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
+      cx += 76 + 18;
+      island({ x: ix, top, w: cx - ix, cls: (ROOM_THEMES[p.slug] || {}).island || '' });
     });
 
     const endX = START + n * GAP;
@@ -123,13 +149,114 @@
     return 80;
   }
 
+  // A project painting (a hole you dive into): opens the live build, or the info room if there is none.
+  // In the hub paintings share a bottom edge at y=740, so you can always walk underneath them; on an
+  // island the painting stands on the surface (`bottom`) and its label goes above it.
+  function painting(p, x, w, h, bottom = 740) {
+    const art = pic({ x, y: bottom - h, w, h, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'painting' });
+    art.style.setProperty('--c', p.color);
+    L.art.set(art, { slug: p.slug, go: p.url ? () => { window.location.href = p.url; } : () => { location.hash = '#/p/' + p.slug; } });
+    const label = p.url ? 'jump in: ' + (p.verb || 'visit') : 'jump in: info';
+    text({ x: x + w / 2 - 44, y: bottom === 740 ? 752 : bottom - h - 26, size: 13, cls: 'mono ghost', solid: false, text: label });
+    return art;
+  }
+
+  // ---------- room themes: scenery that isn't platforms ----------
+  // Decorations never collide. `fg` ones are drawn in front of the ninja (foreground).
+  function deco(cls, x, y, html, fg) {
+    const e = mk('div', 'deco ' + cls + (fg ? ' fg' : ''), root);
+    e.style.left = x + 'px'; e.style.top = y + 'px';
+    e.innerHTML = html;
+    e.setAttribute('aria-hidden', 'true');
+    return e;
+  }
+  const rnd = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return s - Math.floor(s); };   // steady per-index noise
+
+  const ROOM_THEMES = {
+    // Crypt Cards: a crumbling dungeon floor, rubble and fallen bricks heaped along the ground
+    'crypt-cards': {
+      island: 'stone',
+      floor(width) {
+        for (let i = 0, x = 30; x < width - 60; i++, x += 150 + rnd(i) * 220) {
+          const w = 70 + rnd(i, 1) * 80, h = 18 + rnd(i, 2) * 22;
+          let stones = '';
+          for (let k = 0; k < 7; k++) {   // a heap: bigger stones at the bottom, smaller on top
+            const sw = w * (0.22 + rnd(i * 7 + k, 3) * 0.2), sh = sw * (0.55 + rnd(i * 7 + k, 4) * 0.3);
+            const sx = rnd(i * 7 + k, 5) * (w - sw), sy = h - sh - (k > 3 ? sh * 0.6 : 0);
+            const shade = ['#6b6760', '#57534d', '#7d786f', '#46433e'][k % 4];
+            stones += `<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sw.toFixed(1)}" height="${sh.toFixed(1)}" rx="${(sh * 0.3).toFixed(1)}" fill="${shade}" transform="rotate(${((rnd(i * 7 + k, 6) - 0.5) * 30).toFixed(0)} ${(sx + sw / 2).toFixed(1)} ${(sy + sh / 2).toFixed(1)})"/>`;
+          }
+          deco('rubble', x, GROUND - h + 4, `<svg width="${w.toFixed(0)}" height="${h.toFixed(0)}" overflow="visible">${stones}</svg>`, true);
+        }
+        deco('crypt-floor', 0, GROUND - 6, '', false).style.width = width + 'px';
+      }
+    },
+    // BulletIn: a cobblestone street with a lamp post on the right of the front area
+    'bulletin': {
+      island: 'brick',
+      front(picX) {
+        const x = picX - 110;
+        deco('lamp-glow', x - 130, 330, '', false);
+        deco('lamp-pool', x - 90, GROUND - 26, '', false);
+        deco('lamp', x, 430, `<svg width="44" height="394" viewBox="0 0 44 394" overflow="visible">
+          <path d="M22 70 V384" stroke="#1d1b18" stroke-width="7"/>
+          <path d="M8 394 h28 l-4 -14 h-20z" fill="#1d1b18"/>
+          <path d="M22 70 q0 -18 -14 -24" stroke="#1d1b18" stroke-width="4" fill="none"/>
+          <path d="M2 18 h40 l-6 30 h-28z" fill="#ffe7a8" stroke="#1d1b18" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M-2 18 L22 0 L46 18z" fill="#1d1b18"/>
+          <circle cx="22" cy="33" r="7" fill="#fff6d8"/>
+        </svg>`, true);
+      },
+      floor(width) { deco('cobbles', 0, GROUND - 14, '', false).style.width = width + 'px'; }
+    },
+    // Monka Bac: a jungle clearing, with vines hanging over the front area and foliage along the ground
+    'monka-bac': {
+      island: 'jungle',
+      front(picX) {
+        for (let i = 0, x = 20; x < picX + 60; i++, x += 90 + rnd(i, 7) * 140) {
+          const len = 120 + rnd(i, 8) * 260;
+          // leaves at uneven gaps, on the left, the right or both sides, each a slightly different size
+          let leaves = '';
+          for (let j = 0, y = 18 + rnd(i, 14) * 24; y < len; j++, y += 14 + rnd(i * 31 + j, 15) * 38) {
+            const r = rnd(i * 31 + j, 16), sides = r < 0.3 ? [-1] : r < 0.6 ? [1] : [-1, 1];
+            for (const s of sides) {
+              const k = 0.7 + rnd(i * 31 + j, 17 + s) * 0.6, col = rnd(i * 31 + j, 19 + s) < 0.5 ? '#2f8f4e' : '#3fa45c';
+              leaves += `<path d="M10 ${y.toFixed(1)} q ${(14 * s * k).toFixed(1)} ${(-10 * k).toFixed(1)} ${(22 * s * k).toFixed(1)} ${(2 * k).toFixed(1)} q ${(-10 * s * k).toFixed(1)} ${(8 * k).toFixed(1)} ${(-22 * s * k).toFixed(1)} ${(-2 * k).toFixed(1)}z" fill="${col}"/>`;
+            }
+          }
+          deco('vine', x, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path d="M10 0 q ${(rnd(i, 9) - 0.5) * 30} ${len / 2} 0 ${len}" stroke="#2a6b3a" stroke-width="3" fill="none"/>${leaves}</svg>`, false);
+        }
+      },
+      floor(width) {
+        deco('jungle', 0, 0, '', false).style.width = width + 'px';   // the whole room is jungle
+        for (let i = 0, x = 0; x < width; i++, x += 46 + rnd(i, 10) * 90) {
+          const fern = rnd(i, 11) > 0.55, h = fern ? 40 + rnd(i, 12) * 34 : 18 + rnd(i, 13) * 16;
+          const g = ['#1f7a3e', '#2f9a4f', '#46b45f', '#17663a'][i % 4];
+          const blades = fern
+            ? [-50, -25, 0, 25, 50].map(a => `<path d="M30 ${h} q ${a * 0.3} ${-h * 0.6} ${a * 0.55} ${-h}" stroke="${g}" stroke-width="7" stroke-linecap="round" fill="none"/>`).join('')
+            : [-14, -6, 2, 10, 16].map(a => `<path d="M30 ${h} l ${a * 0.8} ${-h * (0.6 + Math.abs(a) / 40)}" stroke="${g}" stroke-width="3" stroke-linecap="round"/>`).join('');
+          deco('foliage', x, GROUND - h + 6, `<svg width="60" height="${h.toFixed(0)}" overflow="visible">${blades}</svg>`, true);
+        }
+      }
+    }
+  };
+
   // ---------- a project room ----------
   function buildRoom(p) {
-    // front doors: back to the hub, and (if there's a live build) a copy of the far door so you can play right away
-    const liveDoor = (x) => door({ x, label: p.verb ? p.verb + ' ↗' : 'visit site ↗', color: p.color, go: () => { window.location.href = p.url; } });
-    door({ x: 40, label: '← all projects', go: () => { location.hash = '#/'; } });
-    if (p.url) liveDoor(150);
-    const tx = p.url ? 270 : 220;
+    const theme = ROOM_THEMES[p.slug] || {};
+
+    // front: the project's painting (jump in to play) with a big outlined PLAY over it, then the door back to the hub
+    let doorX = 40;
+    if (p.url) {
+      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
+      painting(p, 40, pw, ph);
+      const word = text({ x: 0, y: 740 - ph - 132, size: 96, cls: 'outline', text: (p.verb || 'visit').toUpperCase() });
+      word.style.left = Math.max(8, 40 + pw / 2 - word.offsetWidth / 2) + 'px';
+      doorX = Math.max(40 + pw + 60, word.offsetLeft + word.offsetWidth + 20);
+    }
+    door({ x: doorX, label: '← all projects', go: () => { location.hash = '#/'; } });
+    const spawnX = doorX + 96;
+    const tx = doorX + 200;
 
     // tags, then the project name, stacked above the description (whose last line sits near the floor)
     const desc = text({ x: tx, bottom: 762, w: 700, size: 27, lh: 2.3, cls: 'para', text: p.blurb });
@@ -139,7 +266,8 @@
 
     // Screenshots are solid blocks (stand on top, cling to the sides). They hang high enough
     // that you can always walk underneath, and the gaps between them are wall-jump shafts.
-    const picX = Math.max(right(desc), right(title)) + 110;
+    const picX = Math.max(right(desc), right(title)) + 140;
+    if (theme.front) theme.front(picX);
     const main = p.portrait ? { w: 210, h: 420, y: 300 } : { w: 440, h: 254, y: 470 };
     text({ x: picX, y: main.y - 30, size: 15, cls: 'mono ghost', solid: false, text: 'screenshot ↓' });
     text({ x: picX - 250, y: 250, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
@@ -154,14 +282,10 @@
       pic({ x: sx, y: top, w, h, src: s.src, color: p.color, alt: s.cap, cls: 'solid' });
       end = sx + w;
     });
-    if (p.url) {
-      text({ x: end + 70, y: 440, size: 110, cls: 'outline', text: (p.verb || 'visit').toUpperCase() });
-      liveDoor(end + 160);
-      end += 420;
-    }
-    L.width = end + 260;
-    L.label = `${p.title}  ·  ${p.url ? 'the ↗ doors open the live site' : 'back door is on the left'}`;
-    return 120;   // between the two front doors, not inside either
+    L.width = Math.max(end + 260, 2400);   // load() never makes a level narrower than 2400; scenery must reach the end
+    if (theme.floor) theme.floor(L.width);
+    L.label = `${p.title}  ·  ${p.url ? 'jump into the painting to ' + (p.verb || 'visit') : 'back door is on the left'}`;
+    return spawnX;
   }
 
   // ---------- a live baccarat deal (Monka Bac's painting and screenshot) ----------
@@ -281,7 +405,7 @@
     const dx = ((((m.x + MK.w / 2) - (me.x + me.w / 2)) % W) + W * 1.5) % W - W / 2;
     const dy = (m.y + MK.h) - (me.y + me.h);
     const dist = Math.hypot(dx, dy * 0.8);
-    const busyNow = busy || dive || fall;
+    const busyNow = busy || dive;
 
     let dir = 0, top = MK.walk;
     if (m.dodge > 0) { dir = m.face; top = MK.run; }
@@ -381,7 +505,7 @@
   // Each one walks a stretch of floor, stops to look around, sometimes hops, then turns back.
   // They live on `world` (not the looped level layer) so they aren't cloned into the side copies.
   const WALK = { size: 56, speed: [38, 70], pause: [0.6, 2.4], leg: [160, 520], hop: 0.18 };
-  const rnd = (a, b) => a + Math.random() * (b - a);
+  const rand = (a, b) => a + Math.random() * (b - a);
   let walkers = [];
   function spawnWalkers(srcs) {
     walkers = [];
@@ -391,7 +515,7 @@
       const el = mk('div', 'walker', world);
       const im = mk('img', '', el); im.src = src; im.alt = ''; im.draggable = false;
       walkers.push({ el, x: lo + span * (i + Math.random() * 0.6), y: 0, vy: 0, face: Math.random() < 0.5 ? -1 : 1,
-                     speed: rnd(...WALK.speed), left: rnd(...WALK.leg), wait: rnd(0, 1.5), t: Math.random() * 9, lo, hi });
+                     speed: rand(...WALK.speed), left: rand(...WALK.leg), wait: rand(0, 1.5), t: Math.random() * 9, lo, hi });
     });
   }
   function updateWalkers(dt) {
@@ -401,14 +525,14 @@
         w.wait -= dt;
         if (w.wait <= 0) {            // done resting: pick a new direction and distance
           if (Math.random() < 0.6) w.face = -w.face;
-          w.left = rnd(...WALK.leg);
+          w.left = rand(...WALK.leg);
         }
       } else {
         const d = w.speed * dt;
         w.x += w.face * d; w.left -= d;
         if (w.x < w.lo || w.x > w.hi) { w.x = clamp(w.x, w.lo, w.hi); w.face = -w.face; }
         if (w.left <= 0) {
-          w.wait = rnd(...WALK.pause);
+          w.wait = rand(...WALK.pause);
           if (w.y === 0 && Math.random() < WALK.hop) w.vy = -420;     // a happy little hop
         }
       }
@@ -435,8 +559,7 @@
     const p = currentProject();
     document.documentElement.style.setProperty('--accent', p ? p.color : S.accent);
     world.innerHTML = '';
-    dive = null; fall = null;
-    fallEl.hidden = true; fallEl.innerHTML = '';
+    dive = null; leaving = false;
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
     L = { doors: [], art: new Map(), width: 2000, near: null, label: '' };
@@ -491,18 +614,18 @@
   function worldPos(e) { let x = 0, y = 0; while (e && e !== world) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return { x, y }; }
   function collect() {
     // paintings are not platforms: they're holes you dive into
-    platforms = [...root.querySelectorAll('.word, .pic:not(.painting)')].map(e => {
+    platforms = [...root.querySelectorAll('.word, .ledge, .pic:not(.painting)')].map(e => {
       const { x, y } = worldPos(e), isWord = e.classList.contains('word'), h = e.offsetHeight;
       return { el: e, x: x + (isWord ? 2 : 0), w: e.offsetWidth - (isWord ? 4 : 0), y: y + (isWord ? Math.round(h * 0.22) : 0),
                h, solid: e.classList.contains('solid') };
     });
     solids = platforms.filter(p => p.solid);
-    holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug }));
+    holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go }));
   }
 
   // ---------- diving into a painting ----------
   // The camera zooms in on the painting, the ninja hops up over the frame's lip and drops
-  // down into the canvas, the canvas ripples and the screen blurs, then the fall room opens.
+  // down into the canvas, the canvas ripples and the screen blurs, then the project's game opens.
   const DIVE = { hop: 0.38, sink: 0.5, ripple: 0.5, blur: 0.72, end: 1.0, zoom: 2.3 };
   const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
   function startDive(h) {
@@ -532,92 +655,7 @@
     me.el.style.opacity = d.t < DIVE.hop ? 1 : Math.max(0, 1 - (d.t - DIVE.hop) / DIVE.sink);
     if (!d.rippled && d.t > DIVE.ripple) { d.rippled = true; h.el.classList.add('ripple'); }
     if (!d.blurred && d.t > DIVE.blur) { d.blurred = true; viewport.classList.add('blur'); fade.classList.remove('off'); }
-    if (d.t > DIVE.end) { dive = null; startFall(S.projects.find(p => p.slug === h.slug)); }
-  }
-
-  // ---------- the fall room, in 3rd person ----------
-  // We look down a square shaft from just above the ninja. The camera follows him the whole way,
-  // so he stays centred while the shaft's rings stream past (near ones slide more than far ones)
-  // and the PLAY | INFO floor grows from a dot until it fills the view. 5 seconds, then you land.
-  const FALL = { time: 3, W: 560, view: 620, near: 150, depth: 3200, ring: 240, acc: 1500, max: 330, drag: 4 };
-  function startFall(p) {
-    fallEl.innerHTML = '';
-    fallEl.style.setProperty('--c', p.color);
-    const scene = mk('div', 'fall-scene', fallEl);
-    const world3 = mk('div', 'fall-world', scene);      // origin at screen centre
-    const rings = [];
-    for (let i = 0; i < Math.ceil(FALL.depth / FALL.ring) + 2; i++) rings.push(mk('div', 'ring' + (i % 4 ? '' : ' hot'), world3));
-    const floor = mk('div', 'fall-floor', world3);
-    const pads = [];
-    if (p.url) pads.push({ kind: 'play', label: (p.verb || 'visit').toUpperCase() + ' ↗' });
-    pads.push({ kind: 'info', label: 'INFO' });
-    pads.forEach(pd => { pd.el = mk('div', 'pad ' + pd.kind, floor); pd.el.textContent = pd.label; });
-    const shadow = mk('div', 'shadow', world3);
-    const ninja = mk('div', 'ninja back', world3);
-    ninja.innerHTML = '<div class="bod"></div><div class="scarf"></div>';
-    const hud = mk('div', 'fall-hud', fallEl);
-    mk('div', 'fall-title', hud).textContent = p.title;
-    mk('div', 'fall-hint', hud).textContent = '← → steer';
-    const bar = mk('div', 'fall-depth', fallEl);
-    fall = { p, pads, rings, floor, shadow, ninja, bar, world3, t: 0, x: 0, cam: 0, vx: 0, landed: false };
-    fitFall();
-    fallEl.hidden = false;
-    viewport.classList.remove('blur');
-    updateFall(0);
-    requestAnimationFrame(() => fade.classList.add('off'));
-  }
-  function fitFall() {
-    if (!fall) return;
-    fall.world3.style.transform = `scale(${Math.min(innerWidth, innerHeight) / FALL.view})`;
-  }
-  function updateFall(dt) {
-    const F = fall;
-    if (F.landed) return;
-    F.t = Math.min(FALL.time, F.t + dt);
-    const dir = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
-    if (dir) F.vx += dir * FALL.acc * dt; else F.vx *= Math.max(0, 1 - FALL.drag * dt);
-    F.vx = clamp(F.vx, -FALL.max, FALL.max);
-    const lim = FALL.W / 2 - 34;
-    F.x = clamp(F.x + F.vx * dt, -lim, lim);
-    if (Math.abs(F.x) >= lim) F.vx = 0;
-    F.cam += (F.x - F.cam) * Math.min(1, dt * 7);        // camera follows, with a little lag
-
-    // starts gently and speeds up; D is how far below the camera the floor is
-    const f = F.t / FALL.time, g = 0.55 * f + 0.45 * f * f;
-    const s = FALL.depth * g, D = FALL.near + 40 + FALL.depth * (1 - g);
-    // The camera sits a little above the ninja's line, so he shows 2/5 up from the bottom of the
-    // screen while the shaft's vanishing point stays centred (things lower down by camY * depth scale).
-    const camY = 0.1 * innerHeight / (Math.min(innerWidth, innerHeight) / FALL.view);
-    const place = (el, x, z, extra = '') => { const k = FALL.near / z; el.style.transform = `translate(${(x - F.cam) * k}px, ${camY * k}px) scale(${k})${extra}`; };
-
-    const loop = F.rings.length * FALL.ring;
-    F.rings.forEach((r, i) => {
-      const z = 30 + (((i * FALL.ring - s) % loop) + loop) % loop;
-      if (z >= D) { r.style.opacity = 0; return; }
-      r.style.opacity = clamp(1.25 - z / 2200, 0.06, 1);
-      place(r, 0, z);
-    });
-    place(F.floor, 0, D);
-    F.shadow.style.opacity = 0.1 + 0.6 * f;
-    place(F.shadow, F.x, D);
-    place(F.ninja, F.x, FALL.near, ` rotate(${clamp(F.vx / FALL.max, -1, 1) * 18}deg)`);
-    F.bar.style.transform = `scaleY(${f})`;
-
-    const side = F.pads.length === 1 ? 0 : (F.x < 0 ? 0 : 1);
-    F.pads.forEach((pd, i) => pd.el.classList.toggle('aim', i === side));
-    if (F.t >= FALL.time) {
-      F.landed = true;
-      const pd = F.pads[side];
-      pd.el.classList.add('chosen');
-      F.ninja.classList.add('land');
-      setTimeout(() => {
-        fade.classList.remove('off');
-        setTimeout(() => {
-          if (pd.kind === 'play') window.location.href = F.p.url;
-          else location.hash = '#/p/' + F.p.slug;
-        }, 380);
-      }, 550);
-    }
+    if (d.t > DIVE.end) { dive = null; leaving = true; h.go(); }   // the live game (or the info room)
   }
 
   const aimAngle = () => P.aimMax / 2 * (1 - Math.cos(2 * Math.PI * me.aimT / P.sweep));
@@ -835,11 +873,11 @@
     if (!paused && walkers.length) updateWalkers(dt);
     if (!paused && monkey) { updateMonkey(dt / 2); updateMonkey(dt / 2); }
     if (dive) updateDive(dt);
-    if (fall) updateFall(dt);
 
     // which door are we standing in front of?
     const cx = me.x + me.w / 2;
-    const near = (me.ground && !busy) ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4) || null : null;
+    const feet = me.y + me.h;
+    const near = (me.ground && !busy) ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4 && Math.abs(feet - d.floor) < 4) || null : null;
     if (near !== L.near) {
       if (L.near) L.near.el.classList.remove('near');
       if (near) near.el.classList.add('near');
@@ -872,7 +910,7 @@
       const sx = sx0 + (innerWidth / 2 - sx0) * k, sy = sy0 + (innerHeight / 2 - sy0) * k;
       const tx = sx - fx * vs, ty = sy - fy * vs;
       world.style.transform = `translate(${tx}px, ${ty}px) scale(${vs})`;
-    } else if (!fall) {
+    } else {
       cam += (camTarget() - cam) * Math.min(1, dt * 6);
       world.style.transform = `translate(${-cam * scale}px, ${offY}px) scale(${scale})`;
     }
@@ -901,13 +939,12 @@
 
   // ---------- go ----------
   addEventListener('hashchange', load);
-  // coming Back from a live game: if we left from the fall room, start again in front of that painting
+  // coming Back from a live game: rebuild the level, standing in front of the painting we dove into
   addEventListener('pageshow', e => {
     if (!e.persisted) return;
-    if (fall || dive) { load(); return; }
+    if (leaving || dive) { load(); return; }
     fade.classList.add('off'); if (me.el) me.el.classList.remove('entering'); busy = false;
   });
-  addEventListener('resize', fitFall);
   const ready = document.fonts ? document.fonts.ready : Promise.resolve();
   Promise.race([ready, new Promise(r => setTimeout(r, 1500))]).then(() => {
     load();
