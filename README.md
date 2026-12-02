@@ -1,12 +1,12 @@
 # Platformer portfolio
 
-A portfolio you play. The words and images on the page are the platforms. Each project has a door in the hub, the door leads to a room for that project, and the far door in each room opens the live site.
+A portfolio you play. The words and images on the page are the platforms. Each project in the hub is a painting you jump into to play it, with an **info** door beside it that leads to the project's room.
 
 ## Edit your projects
 Open `projects.js`. Change `name`, `tagline`, and the `projects` list. Each project has:
 - `slug`: the short id used in the URL (`#/p/slug`)
 - `title`, `year`, `tags`, `blurb`: these become platforms
-- `url`: the link the VISIT door opens (use `""` for no door)
+- `url`: the live build the painting (and the room's far door) opens; `""` makes the painting lead to the room instead
 - `image`: a screenshot path such as `images/skycast.png` (leave it empty to show a colored tile)
 - `color`: the accent color for that project
 
@@ -14,7 +14,7 @@ Put screenshots in an `images/` folder next to `index.html`. A 16:9 or 16:10 ima
 
 ## Controls
 ← → / A D to move · Space / W / ↑ to jump (press again in mid-air to double jump) · ↓ to drop through a platform · ↑ or E at a door to go in.
-Each project in the hub is a painting. Touch one from any side and you dive in: the camera zooms, you hop over the frame and drop into the canvas, then fall for 3 seconds down a shaft (seen from above). Steer ← → onto **PLAY** (opens the live build) or **INFO** (the project's room).
+Each project in the hub is a painting. Touch one from any side and you dive in: the camera zooms, you hop over the frame and drop into the canvas, and the live build opens. The **info** door beside it goes to the project's room, which has the same painting at its front, next to the door back to the hub.
 In project rooms, the screenshots are solid: jump against one and hold toward it to cling; an aim line sweeps across a 0–60° wedge, and pressing ↑ (or jump) while still holding toward the wall launches you along it. Steeper means higher. Touching a wall also refills your double jump, so you can launch off and jump once more in mid-air.
 On phones, on-screen buttons appear. The **list view** button shows a plain list of links for anyone who doesn't want to play.
 

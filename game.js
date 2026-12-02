@@ -29,9 +29,8 @@
                airJumps: 1 };                                      // double jump: refilled on landing and on a wall
   let solids = [];   // room screenshots: solid boxes you can stand on and cling to
   let holes = [];    // hub paintings: touch one and you dive in
-  let dive = null, fall = null;
+  let dive = null, leaving = false;   // leaving: a dive sent us to another page
   const viewport = document.getElementById('viewport');
-  const fallEl = document.getElementById('fall');
   let aimEl = null, aimLine = null;
   const keys = {}, touch = {};
 
@@ -105,11 +104,10 @@
       text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
       // phone-shaped projects hang as tall paintings; all paintings share a bottom edge at y=740
       const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
+      // the painting is the game (jump in to play); the door beside it leads to the project's info room
       const px = x + 400 + (250 - pw) / 2;
-      const art = pic({ x: px, y: 740 - ph, w: pw, h: ph, src: p.image, color: p.color, alt: p.title, cls: 'painting' });
-      art.style.setProperty('--c', p.color);
-      L.art.set(art, { slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
-      text({ x: px + pw / 2 - 30, y: 752, size: 13, cls: 'mono ghost', solid: false, text: 'jump in' });
+      painting(p, px, pw, ph);
+      door({ x: x + 700, label: 'info', color: p.color, slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
     });
 
     const endX = START + n * GAP;
@@ -121,13 +119,29 @@
     return 80;
   }
 
+  // A project painting (a hole you dive into): opens the live build, or the info room if there is none.
+  // Paintings share a bottom edge at y=740, so you can always walk underneath them.
+  function painting(p, x, w, h) {
+    const art = pic({ x, y: 740 - h, w, h, src: p.image, color: p.color, alt: p.title, cls: 'painting' });
+    art.style.setProperty('--c', p.color);
+    L.art.set(art, { slug: p.slug, go: p.url ? () => { window.location.href = p.url; } : () => { location.hash = '#/p/' + p.slug; } });
+    text({ x: x + w / 2 - 44, y: 752, size: 13, cls: 'mono ghost', solid: false, text: p.url ? 'jump in: ' + (p.verb || 'visit') : 'jump in: info' });
+    return art;
+  }
+
   // ---------- a project room ----------
   function buildRoom(p) {
-    // front doors: back to the hub, and (if there's a live build) a copy of the far door so you can play right away
     const liveDoor = (x) => door({ x, label: p.verb ? p.verb + ' ↗' : 'visit site ↗', color: p.color, go: () => { window.location.href = p.url; } });
-    door({ x: 40, label: '← all projects', go: () => { location.hash = '#/'; } });
-    if (p.url) liveDoor(150);
-    const tx = p.url ? 270 : 220;
+    // front: the project's painting (jump in to play), then the door back to the hub
+    let doorX = 40;
+    if (p.url) {
+      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
+      painting(p, 40, pw, ph);
+      doorX = 40 + pw + 60;
+    }
+    door({ x: doorX, label: '← all projects', go: () => { location.hash = '#/'; } });
+    const spawnX = doorX + 96;
+    const tx = doorX + 200;
 
     // tags, then the project name, stacked above the description (whose last line sits near the floor)
     const desc = text({ x: tx, bottom: 762, w: 700, size: 27, lh: 2.3, cls: 'para', text: p.blurb });
@@ -158,8 +172,8 @@
       end += 420;
     }
     L.width = end + 260;
-    L.label = `${p.title}  ·  ${p.url ? 'the ↗ doors open the live site' : 'back door is on the left'}`;
-    return 120;   // between the two front doors, not inside either
+    L.label = `${p.title}  ·  ${p.url ? 'the painting and the far door open the live site' : 'back door is on the left'}`;
+    return spawnX;   // just right of the hub door, not inside it
   }
 
   // ---------- loading / routing ----------
@@ -172,8 +186,7 @@
     const p = currentProject();
     document.documentElement.style.setProperty('--accent', p ? p.color : S.accent);
     world.innerHTML = '';
-    dive = null; fall = null;
-    fallEl.hidden = true; fallEl.innerHTML = '';
+    dive = null; leaving = false;
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
     L = { doors: [], art: new Map(), width: 2000, near: null, label: '' };
@@ -231,12 +244,12 @@
                h, solid: e.classList.contains('solid') };
     });
     solids = platforms.filter(p => p.solid);
-    holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug }));
+    holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go }));
   }
 
   // ---------- diving into a painting ----------
   // The camera zooms in on the painting, the ninja hops up over the frame's lip and drops
-  // down into the canvas, the canvas ripples and the screen blurs, then the fall room opens.
+  // down into the canvas, the canvas ripples and the screen blurs, then the project's game opens.
   const DIVE = { hop: 0.38, sink: 0.5, ripple: 0.5, blur: 0.72, end: 1.0, zoom: 2.3 };
   const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
   function startDive(h) {
@@ -266,92 +279,7 @@
     me.el.style.opacity = d.t < DIVE.hop ? 1 : Math.max(0, 1 - (d.t - DIVE.hop) / DIVE.sink);
     if (!d.rippled && d.t > DIVE.ripple) { d.rippled = true; h.el.classList.add('ripple'); }
     if (!d.blurred && d.t > DIVE.blur) { d.blurred = true; viewport.classList.add('blur'); fade.classList.remove('off'); }
-    if (d.t > DIVE.end) { dive = null; startFall(S.projects.find(p => p.slug === h.slug)); }
-  }
-
-  // ---------- the fall room, in 3rd person ----------
-  // We look down a square shaft from just above the ninja. The camera follows him the whole way,
-  // so he stays centred while the shaft's rings stream past (near ones slide more than far ones)
-  // and the PLAY | INFO floor grows from a dot until it fills the view. 5 seconds, then you land.
-  const FALL = { time: 3, W: 560, view: 620, near: 150, depth: 3200, ring: 240, acc: 1500, max: 330, drag: 4 };
-  function startFall(p) {
-    fallEl.innerHTML = '';
-    fallEl.style.setProperty('--c', p.color);
-    const scene = mk('div', 'fall-scene', fallEl);
-    const world3 = mk('div', 'fall-world', scene);      // origin at screen centre
-    const rings = [];
-    for (let i = 0; i < Math.ceil(FALL.depth / FALL.ring) + 2; i++) rings.push(mk('div', 'ring' + (i % 4 ? '' : ' hot'), world3));
-    const floor = mk('div', 'fall-floor', world3);
-    const pads = [];
-    if (p.url) pads.push({ kind: 'play', label: (p.verb || 'visit').toUpperCase() + ' ↗' });
-    pads.push({ kind: 'info', label: 'INFO' });
-    pads.forEach(pd => { pd.el = mk('div', 'pad ' + pd.kind, floor); pd.el.textContent = pd.label; });
-    const shadow = mk('div', 'shadow', world3);
-    const ninja = mk('div', 'ninja back', world3);
-    ninja.innerHTML = '<div class="bod"></div><div class="scarf"></div>';
-    const hud = mk('div', 'fall-hud', fallEl);
-    mk('div', 'fall-title', hud).textContent = p.title;
-    mk('div', 'fall-hint', hud).textContent = '← → steer';
-    const bar = mk('div', 'fall-depth', fallEl);
-    fall = { p, pads, rings, floor, shadow, ninja, bar, world3, t: 0, x: 0, cam: 0, vx: 0, landed: false };
-    fitFall();
-    fallEl.hidden = false;
-    viewport.classList.remove('blur');
-    updateFall(0);
-    requestAnimationFrame(() => fade.classList.add('off'));
-  }
-  function fitFall() {
-    if (!fall) return;
-    fall.world3.style.transform = `scale(${Math.min(innerWidth, innerHeight) / FALL.view})`;
-  }
-  function updateFall(dt) {
-    const F = fall;
-    if (F.landed) return;
-    F.t = Math.min(FALL.time, F.t + dt);
-    const dir = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
-    if (dir) F.vx += dir * FALL.acc * dt; else F.vx *= Math.max(0, 1 - FALL.drag * dt);
-    F.vx = clamp(F.vx, -FALL.max, FALL.max);
-    const lim = FALL.W / 2 - 34;
-    F.x = clamp(F.x + F.vx * dt, -lim, lim);
-    if (Math.abs(F.x) >= lim) F.vx = 0;
-    F.cam += (F.x - F.cam) * Math.min(1, dt * 7);        // camera follows, with a little lag
-
-    // starts gently and speeds up; D is how far below the camera the floor is
-    const f = F.t / FALL.time, g = 0.55 * f + 0.45 * f * f;
-    const s = FALL.depth * g, D = FALL.near + 40 + FALL.depth * (1 - g);
-    // The camera sits a little above the ninja's line, so he shows 2/5 up from the bottom of the
-    // screen while the shaft's vanishing point stays centred (things lower down by camY * depth scale).
-    const camY = 0.1 * innerHeight / (Math.min(innerWidth, innerHeight) / FALL.view);
-    const place = (el, x, z, extra = '') => { const k = FALL.near / z; el.style.transform = `translate(${(x - F.cam) * k}px, ${camY * k}px) scale(${k})${extra}`; };
-
-    const loop = F.rings.length * FALL.ring;
-    F.rings.forEach((r, i) => {
-      const z = 30 + (((i * FALL.ring - s) % loop) + loop) % loop;
-      if (z >= D) { r.style.opacity = 0; return; }
-      r.style.opacity = clamp(1.25 - z / 2200, 0.06, 1);
-      place(r, 0, z);
-    });
-    place(F.floor, 0, D);
-    F.shadow.style.opacity = 0.1 + 0.6 * f;
-    place(F.shadow, F.x, D);
-    place(F.ninja, F.x, FALL.near, ` rotate(${clamp(F.vx / FALL.max, -1, 1) * 18}deg)`);
-    F.bar.style.transform = `scaleY(${f})`;
-
-    const side = F.pads.length === 1 ? 0 : (F.x < 0 ? 0 : 1);
-    F.pads.forEach((pd, i) => pd.el.classList.toggle('aim', i === side));
-    if (F.t >= FALL.time) {
-      F.landed = true;
-      const pd = F.pads[side];
-      pd.el.classList.add('chosen');
-      F.ninja.classList.add('land');
-      setTimeout(() => {
-        fade.classList.remove('off');
-        setTimeout(() => {
-          if (pd.kind === 'play') window.location.href = F.p.url;
-          else location.hash = '#/p/' + F.p.slug;
-        }, 380);
-      }, 550);
-    }
+    if (d.t > DIVE.end) { dive = null; leaving = true; h.go(); }   // the live game (or the info room)
   }
 
   const aimAngle = () => P.aimMax / 2 * (1 - Math.cos(2 * Math.PI * me.aimT / P.sweep));
@@ -567,7 +495,6 @@
     if (!paused && !busy) step(dt / 2);
     if (!paused && !busy) step(dt / 2);
     if (dive) updateDive(dt);
-    if (fall) updateFall(dt);
 
     // which door are we standing in front of?
     const cx = me.x + me.w / 2;
@@ -604,7 +531,7 @@
       const sx = sx0 + (innerWidth / 2 - sx0) * k, sy = sy0 + (innerHeight / 2 - sy0) * k;
       const tx = sx - fx * vs, ty = sy - fy * vs;
       world.style.transform = `translate(${tx}px, ${ty}px) scale(${vs})`;
-    } else if (!fall) {
+    } else {
       cam += (camTarget() - cam) * Math.min(1, dt * 6);
       world.style.transform = `translate(${-cam * scale}px, ${offY}px) scale(${scale})`;
     }
@@ -633,13 +560,12 @@
 
   // ---------- go ----------
   addEventListener('hashchange', load);
-  // coming Back from a live game: if we left from the fall room, start again in front of that painting
+  // coming Back from a live game: rebuild the level, standing in front of the painting we dove into
   addEventListener('pageshow', e => {
     if (!e.persisted) return;
-    if (fall || dive) { load(); return; }
+    if (leaving || dive) { load(); return; }
     fade.classList.add('off'); if (me.el) me.el.classList.remove('entering'); busy = false;
   });
-  addEventListener('resize', fitFall);
   const ready = document.fonts ? document.fonts.ready : Promise.resolve();
   Promise.race([ready, new Promise(r => setTimeout(r, 1500))]).then(() => {
     load();
