@@ -231,7 +231,7 @@
     }
     const el = deco('vine', px - 10, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path class="stem" stroke="#2a6b3a" stroke-width="3" fill="none" stroke-linecap="round"/>${svgLeaves}</svg>`, false);
     const stem = el.querySelector('.stem'), leafEls = [...el.querySelectorAll('path:not(.stem)')];
-    const v = { el, px, len, n, seg, pts, leaves, stem, leafEls, phase: rnd(i, 21) * 6.28, held: -1 };
+    const v = { el, px, len, n, seg, pts, leaves, stem, leafEls, phase: rnd(i, 21) * 6.28, held: -1, mheld: -1 };
     drawVine(v, 0);
     return v;
   }
@@ -241,7 +241,7 @@
     const wind = ROPE.wind * (Math.sin(t * 0.9 + v.phase) + 0.4 * Math.sin(t * 2.3 + v.phase * 1.7));
     for (let k = 1; k <= n; k++) {             // integrate (point 0 is nailed to the pivot)
       const p = pts[k];
-      if (k === v.held) continue;
+      if (k === v.held || k === v.mheld) continue;
       const vx = (p.x - p.ox) * ROPE.damp, vy = (p.y - p.oy) * ROPE.damp;
       p.ox = p.x; p.oy = p.y;
       p.x += vx + wind * (k / n) * dt * dt;
@@ -264,8 +264,13 @@
       p.ox = p.x; p.oy = p.y;
       p.x = me.x + me.w / 2 - v.px; p.y = me.y + me.h * SW.hands;
     }
+    if (v.mheld >= 0 && monkey && monkey.swing && monkey.swing.v === v) {   // the monkey's hands, too
+      const p = pts[v.mheld];
+      p.ox = p.x; p.oy = p.y;
+      p.x = monkey.x + MK.w / 2 - v.px; p.y = monkey.y + MK.h * MK.hands;
+    } else v.mheld = -1;
     // keep each link its length; the pivot (and the held point) don't move, the other end takes it all
-    const fixed = (k) => k === 0 || k === v.held;
+    const fixed = (k) => k === 0 || k === v.held || k === v.mheld;
     for (let it = 0; it < ROPE.iters; it++) {
       for (let k = 0; k < n; k++) {
         const a = pts[k], b = pts[k + 1], fa = fixed(k), fb = fixed(k + 1);
@@ -506,11 +511,15 @@
     world.querySelectorAll('.bac-stage').forEach(st => runDeal(st, gen));
   }
 
-  // ---------- the mascot: Monka Bac's monkey, who runs from you ----------
-  // He uses the same platforms you do: runs along words, climbs the sides of screenshots and
-  // hops onto their tops, jumps when you get close, and leaps over your head if you catch him.
+  // ---------- the mascot: Monka Bac's monkey, who keeps his distance ----------
+  // He likes to stay about `pref` away from you: closer than `near` and he flees (jumping away, and
+  // leaping over your head if you catch him); a bit close and he backs off; too far and he follows.
+  // He uses the same platforms you do (words, the sides and tops of screenshots) and he loves the
+  // vines: he leaps for one in reach, climbs up a little, swings for fun, then flings himself off the
+  // way he wants to go.
   const MK = { w: 44, h: 50, img: 64, run: 295, walk: 80, acc: 2400, jump: 930, climb: 280,
-               scare: 260, calm: 480 };
+               scare: 150, near: 200, pref: 330, band: 90,
+               vineReach: 260, hands: 0.25, pump: 760, swingAmp: 0.8, fling: 820 };
   let monkey = null;
   function spawnMonkey(src, x) {
     monkey = null;
@@ -519,7 +528,7 @@
     const im = mk('img', '', el); im.src = src; im.alt = ''; im.draggable = false;
     mk('div', 'bang', el).textContent = '!';
     monkey = { el, x, y: GROUND - MK.h, vx: 0, vy: 0, ground: true, on: null, face: -1, drop: 0, wall: 0,
-               wander: 0, think: 0, cd: 0, dodge: 0, scared: false, t: 0, sx: 1, sy: 1 };
+               wander: 0, think: 0, cd: 0, dodge: 0, scared: false, t: 0, sx: 1, sy: 1, swing: null, vineCd: 0 };
   }
   function monkeyJump(m, dir, k = 1) {
     m.vy = -MK.jump * k; m.vx = dir * MK.run; m.ground = false; m.on = null;
@@ -527,7 +536,7 @@
   }
   function updateMonkey(dt) {
     const m = monkey, W = L.width;
-    m.t += dt; m.cd -= dt; m.drop -= dt; m.think -= dt; m.dodge -= dt;
+    m.t += dt; m.cd -= dt; m.drop -= dt; m.think -= dt; m.dodge -= dt; m.vineCd -= dt;
     // where is he relative to you? (the room loops, so take the short way round)
     const dx = ((((m.x + MK.w / 2) - (me.x + me.w / 2)) % W) + W * 1.5) % W - W / 2;
     const dy = (m.y + MK.h) - (me.y + me.h);
@@ -535,10 +544,14 @@
     const busyNow = busy || dive;
 
     let dir = 0, top = MK.walk;
+    const away = dx >= 0 ? 1 : -1;   // the direction away from you
+    const hd = Math.abs(dx);   // his preferred distance is measured sideways (height doesn't count)
+    if (m.swing) { monkeySwing(m, dt, dist, hd, away, busyNow); return; }
     if (m.dodge > 0) { dir = m.face; top = MK.run; }
-    else if (!busyNow && dist < MK.calm) {
+    else if (!busyNow && dist < MK.near) {
+      // too close: flee
       if (!m.scared) { m.scared = true; m.el.classList.remove('alert'); void m.el.offsetWidth; m.el.classList.add('alert'); }
-      dir = dx >= 0 ? 1 : -1; top = MK.run;
+      dir = away; top = MK.run;
       // caught? leap over your head and run the other way
       if (Math.abs(dx) < 30 && Math.abs(dy) < 40 && m.cd <= 0) {
         m.dodge = 0.55; m.cd = 0.8; m.face = -dir; monkeyJump(m, -dir, 1.15); dir = -dir;
@@ -556,12 +569,22 @@
           m.cd = 0.35 + Math.random() * 0.5;
         }
       }
+    } else if (!busyNow && hd < MK.pref - MK.band) {
+      m.scared = false; dir = away; top = MK.walk * 1.7;            // a bit close: back off
+    } else if (!busyNow && hd > MK.pref + MK.band) {
+      m.scared = false; dir = -away; top = hd > MK.pref * 2.2 ? MK.run : MK.walk * 1.9;   // too far: follow
     } else {
       m.scared = false;
-      // left alone: amble about, sit, and now and then hop up onto something
-      if (m.think <= 0) { m.wander = pick([-1, 0, 0, 1]); m.think = 0.8 + Math.random() * 2.2; }
+      // a comfortable distance: hang about facing you, shuffle a little, hop now and then
+      if (m.think <= 0) { m.wander = pick([-1, 0, 0, 0, 1]); m.think = 0.8 + Math.random() * 2.2; }
       dir = m.wander;
+      if (!dir && m.ground) m.face = -away;
       if (m.ground && dir && m.cd <= 0 && Math.random() < dt * 0.35) { monkeyJump(m, dir, 0.85); m.cd = 1.2; }
+    }
+    // he loves the vines: one in reach (and, if he's going somewhere, roughly that way)? leap for it
+    if (m.ground && m.cd <= 0 && m.vineCd <= 0 && !busyNow && L.vines.length) {
+      const v = monkeyVine(m, dir);
+      if (v && Math.random() < dt * (dist < MK.near ? 5 : 1.6)) { monkeyLeap(m, v); dir = 0; }
     }
 
     // run (or climb, if he's on the side of a screenshot facing it)
@@ -603,6 +626,7 @@
       if (best) { m.y = best.y - MK.h; m.vy = 0; m.ground = true; m.on = best; }
     }
     if (m.ground && !was && impact > 400) { m.sx = 1.25; m.sy = 0.8; }
+    if (!m.ground) monkeyGrab(m);
 
     // pressed against a screenshot's side?
     m.wall = 0;
@@ -615,7 +639,10 @@
     // when he climbs past the top edge, give him a hop up and over onto it
     if (climbing && m.wall === 0) { m.vy = -360; m.vx = dir * 160; }
 
-    // draw: a scamper bob when running, a shimmy when climbing, stretch in the air
+    drawMonkey(m, dt, climbing);
+  }
+  // draw: a scamper bob when running, a shimmy when climbing, stretch in the air, lean along a vine
+  function drawMonkey(m, dt, climbing) {
     const r = Math.min(1, dt * 12);
     m.sx += (1 - m.sx) * r; m.sy += (1 - m.sy) * r;
     const moving = m.ground && Math.abs(m.vx) > 20;
@@ -623,9 +650,89 @@
     const bob = moving ? -Math.abs(Math.sin(ph)) * 5 : 0;
     let tilt = moving ? Math.sin(ph) * 6 : !m.ground ? clamp(m.vx / MK.run, -1, 1) * 12 : 0;
     if (climbing || (m.wall && !m.ground)) tilt = -m.wall * 14 + Math.sin(m.t * 26) * 5;
+    if (m.swing) tilt = -m.swing.th * 57.3 * 0.8;
     const ox = (MK.img - MK.w) / 2, oy = MK.img - MK.h;
     m.el.style.transform = `translate(${m.x - ox}px, ${m.y - oy + bob}px) rotate(${tilt.toFixed(1)}deg) scale(${(m.face * m.sx).toFixed(3)}, ${m.sy.toFixed(3)})`;
     m.el.classList.toggle('flee', m.scared);
+    m.el.classList.toggle('swinging', !!m.swing);
+  }
+
+  // ---- the monkey on the vines ----
+  const mHands = (m) => [m.x + MK.w / 2, m.y + MK.h * MK.hands];
+  // a vine he can reach with a jump: its tip within vineReach sideways and not too high above him,
+  // not one you're swinging on; if he's heading somewhere, one that way (or right above him)
+  function monkeyVine(m, dir) {
+    const [hx, hy] = mHands(m);
+    let best = null, bd = 1e9;
+    for (const v of L.vines) {
+      if (v.held >= 0) continue;
+      const tip = v.pts[v.n], tx = v.px + tip.x, ty = tip.y, d = tx - hx;
+      if (Math.abs(d) > MK.vineReach || ty < hy - 330 || ty > hy + 20) continue;
+      if (dir && Math.sign(d) !== dir && Math.abs(d) > 60) continue;
+      if (Math.abs(d) < bd) { bd = Math.abs(d); best = v; }
+    }
+    return best;
+  }
+  // jump so his hands arrive at the vine's tip at the top of the arc
+  function monkeyLeap(m, v) {
+    const [hx, hy] = mHands(m), tip = v.pts[v.n];
+    const rise = Math.max(40, hy - tip.y + 25), vy = Math.min(1300, Math.sqrt(2 * P.g * rise));
+    m.vy = -vy; m.vx = clamp((v.px + tip.x - hx) / (vy / P.g), -520, 520);
+    m.ground = false; m.on = null; m.cd = 0.6;
+    m.sx = 0.75; m.sy = 1.3; m.face = Math.sign(m.vx) || m.face;
+  }
+  // in the air and touching a rope: catch it, keeping his speed as swing speed
+  function monkeyGrab(m) {
+    if (m.vineCd > 0 || m.swing) return;
+    const [hx, hy] = mHands(m);
+    for (const v of L.vines) {
+      if (v.held >= 0) continue;
+      const lx = hx - v.px;
+      let hit = false;
+      for (let k = 1; k <= v.n && !hit; k++) {
+        const a = v.pts[k - 1], b = v.pts[k], ex = b.x - a.x, ey = b.y - a.y;
+        const u = clamp(((lx - a.x) * ex + (hy - a.y) * ey) / (ex * ex + ey * ey || 1), 0, 1);
+        const qx = lx - (a.x + ex * u), qy = hy - (a.y + ey * u);
+        hit = qx * qx + qy * qy < 24 * 24 && hy > 40;
+      }
+      if (!hit) continue;
+      const len = Math.hypot(lx, hy), th = Math.atan2(lx, hy);
+      const dirn = Math.abs(m.vx) > 30 ? Math.sign(m.vx) : (m.face || 1);
+      m.swing = { v, len, th, om: dirn * Math.hypot(m.vx, m.vy) * 0.8 / len, t: 0,
+                  stay: 1.8 + Math.random() * 3.5, climbTo: len * (0.55 + Math.random() * 0.3) };
+      v.mheld = clamp(Math.round(len / v.seg), 1, v.n);
+      m.ground = false; m.on = null; m.scared = false;
+      return;
+    }
+  }
+  // swinging: climb up a little, pump to keep a happy swing, then let go heading the way he wants
+  function monkeySwing(m, dt, dist, hd, away, busyNow) {
+    const s = m.swing;
+    s.t += dt;
+    if (s.len > s.climbTo) s.len = Math.max(s.climbTo, s.len - 110 * dt);
+    const pump = Math.abs(s.th) < MK.swingAmp ? (Math.sign(s.om) || 1) * MK.pump : 0;
+    const alpha = -(P.g / s.len) * Math.sin(s.th) + pump * Math.cos(s.th) / s.len;
+    s.om = (s.om + alpha * dt) * (1 - 0.3 * dt);
+    s.th = clamp(s.th + s.om * dt, -2, 2);
+    m.x = s.v.px + s.len * Math.sin(s.th) - MK.w / 2;
+    m.y = s.len * Math.cos(s.th) - MK.h * MK.hands;
+    const vt = s.om * s.len;
+    m.vx = vt * Math.cos(s.th); m.vy = -vt * Math.sin(s.th);
+    if (Math.abs(m.vx) > 30) m.face = Math.sign(m.vx);
+    // where does he want to go? away if you're close, toward you if you're far, else anywhere
+    const want = busyNow ? 0 : hd < MK.pref - MK.band ? away : hd > MK.pref + MK.band ? -away : 0;
+    // restless: had his fun, or you came close, or you've wandered far off and he wants to follow
+    const restless = s.t > s.stay || (dist < MK.near && s.t > 0.4) || (hd > MK.pref * 1.8 && s.t > 1.2);
+    const heading = Math.sign(m.vx);
+    const goodMoment = Math.abs(s.th) > 0.3 && heading === (want || heading) && Math.sign(s.th) === heading;
+    if (restless && goodMoment && s.t > 0.6) {
+      m.swing = null; s.v.mheld = -1; m.vineCd = 0.9;
+      m.vy -= 300; m.vx *= 1.1;
+      const sp = Math.hypot(m.vx, m.vy);
+      if (sp > MK.fling) { m.vx *= MK.fling / sp; m.vy *= MK.fling / sp; }
+      m.sx = 0.75; m.sy = 1.3; m.cd = 0.4;
+    }
+    drawMonkey(m, dt, false);
   }
 
   // ---------- walkers: the project's own characters pacing the floor ----------
@@ -1017,6 +1124,7 @@
     if (me.swing || me.vineCd > 0 || me.ground || me.cling > 0) return;
     const hx = me.x + me.w / 2, hy = me.y + me.h * SW.hands;
     for (const v of L.vines) {
+      if (v.mheld >= 0) continue;   // the monkey has this one
       // catch the rope where it actually is right now (it sways and gets pushed around)
       const lx = hx - v.px;
       let hit = false;
@@ -1686,7 +1794,7 @@
   // number of frames, independent of the screen's refresh rate (or a hidden tab).
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
-      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; },
+      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; },
       tick(n = 1, dt = 1 / 60) {
         for (let i = 0; i < n; i++) {
           if (!paused && !busy) { step(dt / 2); step(dt / 2); }
