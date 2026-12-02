@@ -18,6 +18,9 @@ window.SITE = {
   //   image     the painting in the hub and the big screenshot in the room ("" shows a colored tile)
   //   portrait  true for phone-shaped screenshots: the painting and screenshot stand tall
   //   shots     extra screenshots hung in the project's room: { src, cap, portrait }
+  //   deal      true: show a live baccarat card deal instead of `image`
+  //   mascot    a character image that runs away from you in the room
+  //   walkers   character images that pace the room's floor
   projects: [
     {
       slug: "monka-bac",
@@ -29,6 +32,8 @@ window.SITE = {
       url: "play/monka-bac/",
       verb: "play",
       image: "images/monka-bac.png",
+      deal: true,                                 // the painting and screenshot are a live baccarat deal (always a natural 8)
+      mascot: "images/monka-bac/monkey.png",      // the app icon's monkey runs from you around the room
       color: "#0e7a4c"
     },
     {

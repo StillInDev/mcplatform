@@ -61,7 +61,9 @@
   function pic(o) {
     const b = mk('div', 'block pic ' + (o.cls || ''), root);
     Object.assign(b.style, { left: o.x + 'px', top: o.y + 'px', width: o.w + 'px', height: o.h + 'px' });
-    if (o.src) {
+    if (o.deal) {
+      dealTable(b, o.w, o.h);
+    } else if (o.src) {
       const im = mk('img', '', b); im.src = o.src; im.alt = o.alt || ''; im.draggable = false;
     } else {
       const f = mk('div', 'fallback', b); f.style.backgroundColor = o.color; f.textContent = initials(o.alt || '?');
@@ -106,7 +108,7 @@
       // phone-shaped projects hang as tall paintings; all paintings share a bottom edge at y=740
       const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
       const px = x + 400 + (250 - pw) / 2;
-      const art = pic({ x: px, y: 740 - ph, w: pw, h: ph, src: p.image, color: p.color, alt: p.title, cls: 'painting' });
+      const art = pic({ x: px, y: 740 - ph, w: pw, h: ph, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'painting' });
       art.style.setProperty('--c', p.color);
       L.art.set(art, { slug: p.slug, go: () => { location.hash = '#/p/' + p.slug; } });
       text({ x: px + pw / 2 - 30, y: 752, size: 13, cls: 'mono ghost', solid: false, text: 'jump in' });
@@ -141,7 +143,7 @@
     const main = p.portrait ? { w: 210, h: 420, y: 300 } : { w: 440, h: 254, y: 470 };
     text({ x: picX, y: main.y - 30, size: 15, cls: 'mono ghost', solid: false, text: 'screenshot ↓' });
     text({ x: picX - 250, y: 250, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
-    const img = pic({ x: picX, y: main.y, w: main.w, h: main.h, src: p.image, color: p.color, alt: p.title, cls: 'solid' });
+    const img = pic({ x: picX, y: main.y, w: main.w, h: main.h, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'solid' });
 
     let end = right(img);
     (p.shots || []).forEach((s, i) => {
@@ -160,6 +162,219 @@
     L.width = end + 260;
     L.label = `${p.title}  ·  ${p.url ? 'the ↗ doors open the live site' : 'back door is on the left'}`;
     return 120;   // between the two front doors, not inside either
+  }
+
+  // ---------- a live baccarat deal (Monka Bac's painting and screenshot) ----------
+  // A 440×254 felt table scaled to fit its frame. Four cards slide out of the shoe face down
+  // (Player, Banker, Player, Banker), flip one by one, and one side always shows a natural 8.
+  const BAC = { w: 440, h: 254, cw: 58, ch: 82, y: 78, slots: { p: [56, 124], b: [256, 324] }, shoe: [372, 12] };
+  let dealGen = 0;
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  function dealTable(box, w, h) {
+    const felt = mk('div', 'bac', box);
+    const st = mk('div', 'bac-stage', felt);
+    st.style.transform = `translate(-50%, -50%) scale(${Math.min(w / BAC.w, h / BAC.h)})`;
+    for (const k of ['p', 'b']) {
+      const s = mk('div', 'bac-side ' + k, st);
+      mk('span', 'bac-lbl', s).textContent = k === 'p' ? 'PLAYER' : 'BANKER';
+      mk('span', 'bac-total', s).textContent = '–';
+    }
+    mk('div', 'bac-line', st);
+    const shoe = mk('div', 'bac-shoe', st); mk('i', '', shoe);
+    mk('div', 'bac-result', st);
+  }
+  // card values: A=1, 2–9, 10/J/Q/K=0
+  const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  const val = (r) => { const i = RANKS.indexOf(r); return i < 9 ? i + 1 : 0; };
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  function handTotaling(t) {        // two cards whose total (mod 10) is t
+    const a = pick(RANKS);
+    const need = ((t - val(a)) % 10 + 10) % 10;
+    return [a, pick(RANKS.filter(r => val(r) === need))];
+  }
+  function card(st, rank) {
+    const suit = pick(['♥', '♦', '♠', '♣']), red = suit === '♥' || suit === '♦';
+    const c = mk('div', 'bc' + (red ? ' red' : ''), st);
+    const inner = mk('div', 'bc-in', c);
+    const f = mk('div', 'bc-front', inner);
+    mk('b', 'tl', f).innerHTML = `${rank}<br>${suit}`;
+    mk('b', 'mid', f).textContent = suit;
+    mk('b', 'br', f).innerHTML = `${rank}<br>${suit}`;
+    mk('div', 'bc-back', inner);
+    c.style.transform = `translate(${BAC.shoe[0]}px, ${BAC.shoe[1]}px) rotate(-80deg) scale(.7)`;
+    return c;
+  }
+  async function runDeal(st, gen) {
+    const live = () => gen === dealGen && st.isConnected;
+    const side = { p: st.querySelector('.bac-side.p'), b: st.querySelector('.bac-side.b') };
+    const result = st.querySelector('.bac-result');
+    await wait(400 + Math.random() * 500);
+    while (live()) {
+      // one side gets a natural 8; the other gets 0–7, so the 8 always wins
+      const win = Math.random() < 0.5 ? 'p' : 'b', lose = win === 'p' ? 'b' : 'p';
+      const hands = { [win]: handTotaling(8), [lose]: handTotaling(Math.floor(Math.random() * 8)) };
+      const cards = [];
+      for (const k of ['p', 'b']) { side[k].querySelector('.bac-total').textContent = '–'; side[k].classList.remove('win', 'lose'); }
+      result.classList.remove('on');
+      // deal face down: P, B, P, B
+      for (const [k, i] of [['p', 0], ['b', 0], ['p', 1], ['b', 1]]) {
+        const c = card(st, hands[k][i]);
+        cards.push({ c, k, r: hands[k][i] });
+        c.getBoundingClientRect();                 // commit the start position so the slide animates
+        c.style.transform = `translate(${BAC.slots[k][i]}px, ${BAC.y + i * 4}px) rotate(${(Math.random() * 6 - 3).toFixed(1)}deg)`;
+        await wait(300); if (!live()) return;
+      }
+      await wait(350); if (!live()) return;
+      // flip: player's two, then banker's two, the total ticking up as each one turns
+      for (const k of ['p', 'b']) {
+        let tot = 0;
+        for (const cd of cards.filter(x => x.k === k)) {
+          cd.c.classList.add('up');
+          tot = (tot + val(cd.r)) % 10;
+          await wait(260); if (!live()) return;
+          side[k].querySelector('.bac-total').textContent = tot;
+          await wait(160); if (!live()) return;
+        }
+        await wait(200);
+      }
+      side[win].classList.add('win'); side[lose].classList.add('lose');
+      cards.forEach(cd => cd.c.classList.toggle('dim', cd.k === lose));
+      result.textContent = (win === 'p' ? 'PLAYER' : 'BANKER') + ' WINS · NATURAL 8';
+      result.classList.add('on');
+      await wait(2000); if (!live()) return;
+      // sweep the cards off the felt
+      cards.forEach((cd, i) => setTimeout(() => cd.c.classList.add('gone'), i * 60));
+      result.classList.remove('on');
+      await wait(650);
+      cards.forEach(cd => cd.c.remove());
+      await wait(300);
+    }
+  }
+  function startDeals() {
+    const gen = ++dealGen;
+    world.querySelectorAll('.bac-stage').forEach(st => runDeal(st, gen));
+  }
+
+  // ---------- the mascot: Monka Bac's monkey, who runs from you ----------
+  // He uses the same platforms you do: runs along words, climbs the sides of screenshots and
+  // hops onto their tops, jumps when you get close, and leaps over your head if you catch him.
+  const MK = { w: 44, h: 50, img: 64, run: 295, walk: 80, acc: 2400, jump: 930, climb: 280,
+               scare: 260, calm: 480 };
+  let monkey = null;
+  function spawnMonkey(src, x) {
+    monkey = null;
+    if (!src) return;
+    const el = mk('div', 'monkey', world);
+    const im = mk('img', '', el); im.src = src; im.alt = ''; im.draggable = false;
+    mk('div', 'bang', el).textContent = '!';
+    monkey = { el, x, y: GROUND - MK.h, vx: 0, vy: 0, ground: true, on: null, face: -1, drop: 0, wall: 0,
+               wander: 0, think: 0, cd: 0, dodge: 0, scared: false, t: 0, sx: 1, sy: 1 };
+  }
+  function monkeyJump(m, dir, k = 1) {
+    m.vy = -MK.jump * k; m.vx = dir * MK.run; m.ground = false; m.on = null;
+    m.sx = 0.75; m.sy = 1.3;
+  }
+  function updateMonkey(dt) {
+    const m = monkey, W = L.width;
+    m.t += dt; m.cd -= dt; m.drop -= dt; m.think -= dt; m.dodge -= dt;
+    // where is he relative to you? (the room loops, so take the short way round)
+    const dx = ((((m.x + MK.w / 2) - (me.x + me.w / 2)) % W) + W * 1.5) % W - W / 2;
+    const dy = (m.y + MK.h) - (me.y + me.h);
+    const dist = Math.hypot(dx, dy * 0.8);
+    const busyNow = busy || dive || fall;
+
+    let dir = 0, top = MK.walk;
+    if (m.dodge > 0) { dir = m.face; top = MK.run; }
+    else if (!busyNow && dist < MK.calm) {
+      if (!m.scared) { m.scared = true; m.el.classList.remove('alert'); void m.el.offsetWidth; m.el.classList.add('alert'); }
+      dir = dx >= 0 ? 1 : -1; top = MK.run;
+      // caught? leap over your head and run the other way
+      if (Math.abs(dx) < 30 && Math.abs(dy) < 40 && m.cd <= 0) {
+        m.dodge = 0.55; m.cd = 0.8; m.face = -dir; monkeyJump(m, -dir, 1.15); dir = -dir;
+      } else if (m.ground && m.cd <= 0) {
+        // a screenshot ahead within a jump? leap at its side and climb it
+        const wall = solids.find(s => {
+          const gap = dir > 0 ? s.x - (m.x + MK.w) : m.x - (s.x + s.w);
+          return gap > 20 && gap < 200 && s.y + s.h > m.y - 150 && s.y < m.y + MK.h;
+        });
+        if (wall) { monkeyJump(m, dir, 1); m.cd = 0.6; }
+        else if (dist < MK.scare || Math.random() < dt * 1.6) {
+          // you're close (or he's just jumpy): hop away, or drop through the word he's on
+          if (m.on && !m.on.solid && dy < -60 && Math.random() < 0.4) { m.drop = 0.25; m.y += 2; m.ground = false; }
+          else monkeyJump(m, dir, 0.75 + Math.random() * 0.35);
+          m.cd = 0.35 + Math.random() * 0.5;
+        }
+      }
+    } else {
+      m.scared = false;
+      // left alone: amble about, sit, and now and then hop up onto something
+      if (m.think <= 0) { m.wander = pick([-1, 0, 0, 1]); m.think = 0.8 + Math.random() * 2.2; }
+      dir = m.wander;
+      if (m.ground && dir && m.cd <= 0 && Math.random() < dt * 0.35) { monkeyJump(m, dir, 0.85); m.cd = 1.2; }
+    }
+
+    // run (or climb, if he's on the side of a screenshot facing it)
+    const climbing = m.wall !== 0 && dir === m.wall && !m.ground;
+    if (climbing) {
+      m.vx = 0; m.vy = -MK.climb; m.face = m.wall;
+    } else if (dir) {
+      m.vx = clamp(m.vx + dir * MK.acc * dt, -Math.max(top, Math.abs(m.vx) - 900 * dt), Math.max(top, Math.abs(m.vx) - 900 * dt));
+      m.face = dir;
+    } else if (m.ground) {
+      const f = MK.acc * dt; m.vx = Math.abs(m.vx) <= f ? 0 : m.vx - Math.sign(m.vx) * f;
+    }
+    if (!climbing) m.vy = Math.min(m.vy + P.g * dt, P.fall);
+
+    m.x += m.vx * dt;
+    if (m.x < 0) m.x += W; else if (m.x >= W) m.x -= W;
+    const prevX = m.x - m.vx * dt;
+    for (const s of solids) {
+      if (m.y + MK.h > s.y + 1 && m.y < s.y + s.h - 1 && m.x + MK.w > s.x && m.x < s.x + s.w) {
+        m.x = prevX + MK.w <= s.x + 1 ? s.x - MK.w : prevX >= s.x + s.w - 1 ? s.x + s.w
+            : (m.x + MK.w / 2 < s.x + s.w / 2 ? s.x - MK.w : s.x + s.w);
+        m.vx = 0;
+      }
+    }
+
+    const prevBottom = m.y + MK.h, prevTop = m.y;
+    m.y += m.vy * dt;
+    if (m.vy < 0) for (const s of solids)
+      if (m.x + MK.w > s.x + 2 && m.x < s.x + s.w - 2 && prevTop >= s.y + s.h - 0.5 && m.y < s.y + s.h) { m.y = s.y + s.h; m.vy = 0; }
+    const was = m.ground, impact = m.vy;
+    m.ground = false; m.on = null;
+    if (m.y + MK.h >= GROUND) { m.y = GROUND - MK.h; m.vy = 0; m.ground = true; }
+    else if (m.vy >= 0) {
+      let best = null;
+      for (const p of platforms) {
+        if (m.drop > 0 && !p.solid) continue;
+        if (m.x + MK.w > p.x + 3 && m.x < p.x + p.w - 3 && prevBottom <= p.y + 0.5 && m.y + MK.h >= p.y && (!best || p.y < best.y)) best = p;
+      }
+      if (best) { m.y = best.y - MK.h; m.vy = 0; m.ground = true; m.on = best; }
+    }
+    if (m.ground && !was && impact > 400) { m.sx = 1.25; m.sy = 0.8; }
+
+    // pressed against a screenshot's side?
+    m.wall = 0;
+    if (!m.ground) for (const s of solids) {
+      if (m.y + MK.h > s.y + 2 && m.y < s.y + s.h - 2) {
+        if (Math.abs(m.x + MK.w - s.x) < 1.5) m.wall = 1;
+        else if (Math.abs(m.x - (s.x + s.w)) < 1.5) m.wall = -1;
+      }
+    }
+    // when he climbs past the top edge, give him a hop up and over onto it
+    if (climbing && m.wall === 0) { m.vy = -360; m.vx = dir * 160; }
+
+    // draw: a scamper bob when running, a shimmy when climbing, stretch in the air
+    const r = Math.min(1, dt * 12);
+    m.sx += (1 - m.sx) * r; m.sy += (1 - m.sy) * r;
+    const moving = m.ground && Math.abs(m.vx) > 20;
+    const ph = m.t * (Math.abs(m.vx) > 150 ? 22 : 11);
+    const bob = moving ? -Math.abs(Math.sin(ph)) * 5 : 0;
+    let tilt = moving ? Math.sin(ph) * 6 : !m.ground ? clamp(m.vx / MK.run, -1, 1) * 12 : 0;
+    if (climbing || (m.wall && !m.ground)) tilt = -m.wall * 14 + Math.sin(m.t * 26) * 5;
+    const ox = (MK.img - MK.w) / 2, oy = MK.img - MK.h;
+    m.el.style.transform = `translate(${m.x - ox}px, ${m.y - oy + bob}px) rotate(${tilt.toFixed(1)}deg) scale(${(m.face * m.sx).toFixed(3)}, ${m.sy.toFixed(3)})`;
+    m.el.classList.toggle('flee', m.scared);
   }
 
   // ---------- walkers: the project's own characters pacing the floor ----------
@@ -244,7 +459,9 @@
       world.appendChild(copy);
     }
 
+    startDeals();
     spawnWalkers(p && p.walkers);
+    spawnMonkey(p && p.mascot, spawn + 560);
     me.el = mk('div', '', world); me.el.id = 'player';
     me.el.innerHTML = '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div>';
     Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false });
@@ -616,6 +833,7 @@
     if (!paused && !busy) step(dt / 2);
     if (!paused && !busy) step(dt / 2);
     if (!paused && walkers.length) updateWalkers(dt);
+    if (!paused && monkey) { updateMonkey(dt / 2); updateMonkey(dt / 2); }
     if (dive) updateDive(dt);
     if (fall) updateFall(dt);
 
