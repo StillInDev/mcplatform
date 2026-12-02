@@ -625,3 +625,10 @@ html, body {
 #techdoc .td-notes { padding-left: 20px; }
 #techdoc .td-notes li { font-size: 17px; line-height: 1.55; margin: 0 0 12px; max-width: 64ch; }
 #techdoc .td-notes li::marker { color: var(--accent); }
+
+/* running: two little feet under the body and the scarf's tail streaming behind (driven by game.js) */
+#player .foot { position: absolute; bottom: -3px; width: 10px; height: 7px; border-radius: 50% 50% 45% 45%; background: var(--ink); }
+#player .foot.a { left: 3px; }
+#player .foot.b { right: 3px; }
+#player .tail { position: absolute; top: 21px; right: calc(100% - 6px); width: 15px; height: 4px; border-radius: 2px 0 0 2px;
+  background: var(--accent); transform-origin: 100% 50%; }

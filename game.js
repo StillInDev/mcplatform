@@ -879,7 +879,9 @@
     spawnWalkers(p && p.walkers);
     spawnMonkey(p && p.mascot, spawn + 560);
     me.el = mk('div', '', world); me.el.id = 'player';
-    me.el.innerHTML = '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div><div class="cap">' + capSVG() + '</div>';
+    me.el.innerHTML = '<div class="tail"></div><div class="foot a"></div><div class="foot b"></div>'
+      + '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div><div class="cap">' + capSVG() + '</div>';
+    me.feet = me.el.querySelectorAll('.foot'); me.tail = me.el.querySelector('.tail'); me.runPh = 0;
     me.el.classList.toggle('capped', tech);
     Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false });
 
@@ -1598,9 +1600,29 @@
       aimEl.style.transform = `translate(${me.x + me.w / 2 - me.wall * 6}px, ${me.y + me.h * 0.4}px) scaleX(${-me.wall})`;
       aimLine.setAttribute('transform', `rotate(${-aimAngle()})`);
     }
+    // Running: little feet cycle under him (stride speed follows running speed), he bobs with each
+    // step and leans into the run, and the scarf's tail streams behind and flaps. In the air the feet
+    // tuck up and the tail trails.
+    const speedK = clamp(Math.abs(me.vx) / P.max, 0, 1);
+    const running = me.ground && !me.swing && !busy && Math.abs(me.vx) > 25;
+    if (running) me.runPh = (me.runPh || 0) + Math.abs(me.vx) * dt * 0.055;
+    const ph = me.runPh || 0, air = !me.ground && !me.swing && !isClinging;
+    const bob = running ? -Math.abs(Math.sin(ph)) * 3.5 * speedK : 0;
+    const lean = running ? me.face * 7 * speedK : 0;
+    if (me.feet) {
+      me.feet.forEach((ft, i) => {
+        const s = i ? Math.PI : 0;
+        const fx = running ? Math.sin(ph + s) * 5 * speedK : air ? (i ? 2 : -2) : 0;
+        const fy = running ? -Math.max(0, Math.cos(ph + s)) * 4.5 * speedK : air ? -4 : 0;
+        ft.style.transform = `translate(${fx.toFixed(1)}px, ${fy.toFixed(1)}px)`;
+      });
+      const flap = running ? -10 * speedK + Math.sin(ph * 2) * 14 * speedK
+        : air ? clamp(me.vy / P.fall, -1, 1) * -30 : Math.sin(performance.now() / 600) * 4;
+      me.tail.style.transform = `rotate(${flap.toFixed(1)}deg) scaleX(${(0.7 + 0.6 * Math.max(speedK, air ? 0.6 : 0)).toFixed(2)})`;
+    }
     const tilt = (me.swing ? -me.swing.th * 57.3 * 0.7   // lean along the vine
-      : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin()) + warpSpin();
-    me.el.style.transform = `translate(${me.x}px, ${me.y}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
+      : (me.ground || isClinging) ? lean : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin()) + warpSpin();
+    me.el.style.transform = `translate(${me.x}px, ${(me.y + bob).toFixed(2)}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
     if (dive || emerge) {
       // dive: zoom in on the painting, following the ninja as he goes over the lip.
