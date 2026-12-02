@@ -376,7 +376,7 @@ html, body {
   transition: transform .28s cubic-bezier(.2,.8,.25,1);
 }
 #zoom figcaption, #zoom .zoom-hint { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--ink); text-align: center; }
-#zoom figcaption { margin-top: 16px; }
+#zoom figcaption { margin-bottom: 16px; }
 #zoom .zoom-hint { position: absolute; bottom: 18px; left: 0; right: 0; font-weight: 500; opacity: .55; }
 #zoom figcaption, #zoom .zoom-hint { opacity: 0; transition: opacity .2s .1s; }
 #zoom.on figcaption { opacity: 1; }
