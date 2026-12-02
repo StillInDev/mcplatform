@@ -7,7 +7,7 @@
 window.SITE = {
   name: "Max Chow",
   // The big paragraph in the hub. Each word is a platform, and the lines stack like a ladder.
-  tagline: "I build games, apps and tools. These words are platforms, so jump on them, cling to a painting, and leap inside.",
+  tagline: "I build games, apps and tools. These words are platforms, so jump on them, find a painting, and dive inside.",
   accent: "#ff4f2e",
 
   // Fields for each project:
