@@ -999,12 +999,12 @@
   //           out right, up, back left high, down, then home onto "Max".
   //   "Chow": the island run. Jump right off "Chow" onto the first floating rock island, then keep
   //           running right across every island (the next one's grass is lit), on past the end of the
-  //           hub until the world wraps around, and land on "Max" to stop the clock. The final time
-  //           shows big in red in the middle of the screen.
+  //           hub until the world wraps around, and land on "Max" to stop the clock.
+  // Both races show the final time big in red in the middle of the screen.
   // Relay pad: [x offset of its left edge, y offset of its surface] from Max's walkable surface, width.
   const RACES = {
     max: {
-      key: 'pf-relay-daily', goal: 'max',
+      key: 'pf-relay-daily', goal: 'max', bigFinish: true,
       pads: [
         [248, -72, 44], [438, -120, 40], [638, -68, 40], [708, -214, 40],     // out to the right, then up
         [508, -252, 38], [318, -204, 36], [138, -264, 36], [-62, -214, 36],   // back to the left, high
