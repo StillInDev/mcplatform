@@ -1,4 +1,4 @@
-// Portfolio nav for the hosted builds in play/*: an Eject button (back to the portfolio hub,
+// Portfolio nav for the hosted builds in play/*: a Home button (back to the portfolio hub,
 // standing in front of this project's painting) and a Doc button (this project's info room).
 // Each game's index.html loads it with <script src="../nav.js" defer></script>.
 (() => {
@@ -39,8 +39,8 @@
   }
   ${g.css || ''}`;
 
-  // ⏏ eject: triangle over a bar. Doc: a page with a folded corner and text lines.
-  const EJECT = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4 3.5 14.5h17z"/><rect x="3.5" y="17" width="17" height="3" rx="1"/></svg>';
+  // Home: a house with a door. Doc: a page with a folded corner and text lines.
+  const HOME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/></svg>';
   const DOC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M8.5 12.5h7M8.5 16h7"/></svg>';
 
   function mount() {
@@ -49,7 +49,7 @@
     const nav = document.createElement('nav');
     nav.id = 'pf-nav'; nav.setAttribute('aria-label', 'Portfolio');
     nav.innerHTML =
-      `<a href="${home}#/" aria-label="Eject: back to the portfolio">${EJECT}<span>back to portfolio</span></a>` +
+      `<a href="${home}#/" aria-label="Portfolio">${HOME}<span>portfolio</span></a>` +
       `<a href="${home}#/p/${g.slug}" aria-label="About this project">${DOC}<span>about this project</span></a>`;
     // land back in front of this project's painting
     nav.firstChild.addEventListener('click', () => { try { sessionStorage.setItem('lastSlug', g.slug); } catch (e) {} });
