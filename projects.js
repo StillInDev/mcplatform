@@ -60,6 +60,9 @@ window.SITE = {
       image: "images/crypt-cards/03-gameplay-ember-halls.jpg",
       portrait: true,
       color: "#7c3aed",
+      // the game's own heroes wander the room's floor
+      walkers: ["knight", "rogue", "sorcerer", "barbarian", "bard", "stormmage", "dragonkin", "yeti", "cactus", "count"]
+        .map(n => "play/crypt-cards/img/sprites/players/" + n + ".png"),
       shots: [
         { src: "images/crypt-cards/02-dungeon-map.jpg", cap: "the branching crypt", portrait: true },
         { src: "images/crypt-cards/04-thunder-power.jpg", cap: "thunder strikes three monsters", portrait: true },

@@ -162,6 +162,54 @@
     return 120;   // between the two front doors, not inside either
   }
 
+  // ---------- walkers: the project's own characters pacing the floor ----------
+  // Each one walks a stretch of floor, stops to look around, sometimes hops, then turns back.
+  // They live on `world` (not the looped level layer) so they aren't cloned into the side copies.
+  const WALK = { size: 56, speed: [38, 70], pause: [0.6, 2.4], leg: [160, 520], hop: 0.18 };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let walkers = [];
+  function spawnWalkers(srcs) {
+    walkers = [];
+    if (!srcs || !srcs.length) return;
+    const lo = 260, hi = L.width - 120, span = (hi - lo) / srcs.length;
+    srcs.forEach((src, i) => {
+      const el = mk('div', 'walker', world);
+      const im = mk('img', '', el); im.src = src; im.alt = ''; im.draggable = false;
+      walkers.push({ el, x: lo + span * (i + Math.random() * 0.6), y: 0, vy: 0, face: Math.random() < 0.5 ? -1 : 1,
+                     speed: rnd(...WALK.speed), left: rnd(...WALK.leg), wait: rnd(0, 1.5), t: Math.random() * 9, lo, hi });
+    });
+  }
+  function updateWalkers(dt) {
+    for (const w of walkers) {
+      w.t += dt;
+      if (w.wait > 0) {
+        w.wait -= dt;
+        if (w.wait <= 0) {            // done resting: pick a new direction and distance
+          if (Math.random() < 0.6) w.face = -w.face;
+          w.left = rnd(...WALK.leg);
+        }
+      } else {
+        const d = w.speed * dt;
+        w.x += w.face * d; w.left -= d;
+        if (w.x < w.lo || w.x > w.hi) { w.x = clamp(w.x, w.lo, w.hi); w.face = -w.face; }
+        if (w.left <= 0) {
+          w.wait = rnd(...WALK.pause);
+          if (w.y === 0 && Math.random() < WALK.hop) w.vy = -420;     // a happy little hop
+        }
+      }
+      if (w.vy || w.y < 0) {
+        w.vy += P.g * dt; w.y += w.vy * dt;
+        if (w.y >= 0) { w.y = 0; w.vy = 0; }
+      }
+      // step bob while walking, a slow breathe while standing
+      const walking = w.wait <= 0;
+      const bob = walking ? -Math.abs(Math.sin(w.t * w.speed / 9)) * 4 : 0;
+      const tilt = walking ? Math.sin(w.t * w.speed / 9) * 5 : 0;
+      const breathe = walking ? 1 : 1 + Math.sin(w.t * 3) * 0.025;
+      w.el.style.transform = `translate(${w.x - WALK.size / 2}px, ${GROUND - WALK.size + w.y + bob}px) rotate(${tilt}deg) scale(${w.face}, ${breathe})`;
+    }
+  }
+
   // ---------- loading / routing ----------
   const currentProject = () => {
     const m = location.hash.match(/^#\/p\/([\w-]+)/);
@@ -196,6 +244,7 @@
       world.appendChild(copy);
     }
 
+    spawnWalkers(p && p.walkers);
     me.el = mk('div', '', world); me.el.id = 'player';
     me.el.innerHTML = '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div>';
     Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false });
@@ -566,6 +615,7 @@
 
     if (!paused && !busy) step(dt / 2);
     if (!paused && !busy) step(dt / 2);
+    if (!paused && walkers.length) updateWalkers(dt);
     if (dive) updateDive(dt);
     if (fall) updateFall(dt);
 
