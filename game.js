@@ -178,7 +178,9 @@
   // sags under gravity, sways in a breeze, gets pushed aside when the ninja brushes through it, and
   // while he swings on it the rope is pinned to his hands, so the part below trails and whips.
   // Leaves ride along the rope, tilting with it and fluttering when it moves.
-  const ROPE = { seg: 26, g: 1400, damp: 0.975, iters: 8, wind: 75, push: 0.35, brush: 20 };
+  // The rope always steps at a fixed 120 Hz (whatever the screen's refresh rate), so it eases back the
+  // same way everywhere; damp is per step: about a fifth of its speed is left after a second.
+  const ROPE = { hz: 120, seg: 26, g: 1400, damp: 0.9875, iters: 8, wind: 75, carry: 0.3, brush: 22 };
   function makeVine(px, len, i) {
     const n = Math.max(3, Math.round(len / ROPE.seg)), seg = len / n;
     const pts = [];
@@ -212,16 +214,21 @@
       p.x += vx + wind * (k / n) * dt * dt;
       p.y += vy + ROPE.g * dt * dt;
     }
-    // the ninja brushing through the rope shoves it along with him
+    // the ninja brushing through the rope carries it along: the touched points take on part of his velocity
     if (v.held < 0 && !busy) {
       const cx = me.x + me.w / 2 - v.px, cy = me.y + me.h / 2;
       for (let k = 1; k <= n; k++) {
         const p = pts[k], dx = p.x - cx, dy = p.y - cy;
-        if (dx * dx + dy * dy < ROPE.brush * ROPE.brush) { p.x += me.vx * dt * ROPE.push; p.y += me.vy * dt * ROPE.push * 0.5; }
+        if (dx * dx + dy * dy < ROPE.brush * ROPE.brush) {
+          const vx = p.x - p.ox, vy = p.y - p.oy;   // per-step velocities
+          p.ox = p.x - (vx + (me.vx * dt - vx) * ROPE.carry);
+          p.oy = p.y - (vy + (me.vy * dt * 0.5 - vy) * ROPE.carry);
+        }
       }
     }
-    if (v.held >= 0) {                         // pinned to the ninja's hands
-      const p = pts[v.held];
+    if (v.held >= 0) {                         // pinned to the ninja's hands; remembering where it was keeps
+      const p = pts[v.held];                   // its velocity real, so letting go doesn't whip the rope
+      p.ox = p.x; p.oy = p.y;
       p.x = me.x + me.w / 2 - v.px; p.y = me.y + me.h * SW.hands;
     }
     // keep each link its length; the pivot (and the held point) don't move, the other end takes it all
@@ -258,8 +265,12 @@
       v.leafEls[j].setAttribute('transform', `translate(${(10 + x).toFixed(1)} ${y.toFixed(1)}) rotate(${(ang + flutter).toFixed(1)})`);
     });
   }
+  let ropeAcc = 0;
   function updateVines(dt, t) {
-    for (const v of L.vines) { stepVine(v, dt, t); drawVine(v, t); }
+    const h = 1 / ROPE.hz;
+    ropeAcc = Math.min(ropeAcc + dt, 8 * h);   // after a long pause, don't try to catch up
+    while (ropeAcc >= h) { ropeAcc -= h; for (const v of L.vines) stepVine(v, h, t); }
+    for (const v of L.vines) drawVine(v, t);
   }
 
   const ROOM_THEMES = {
@@ -792,7 +803,7 @@
   // Touch a vine in mid-air and you catch it where you touched. You then swing as a pendulum
   // around the vine's top: ← → pump the swing, jump lets go and flings you along the swing's
   // current motion (plus a little lift), ↓ just lets go. The rope bends between its top and your hands.
-  const SW = { reach: 20, pump: 1100, damp: 0.25, maxAngle: 2.2, boostY: 360, boostX: 1.1, maxFling: 900, regrab: 0.35, hands: 0.3 };
+  const SW = { keep: 0.85, reach: 20, pump: 1100, damp: 0.25, maxAngle: 2.2, boostY: 360, boostX: 1.1, maxFling: 900, regrab: 0.35, hands: 0.3 };
   function tryGrab() {
     if (me.swing || me.vineCd > 0 || me.ground || me.cling > 0) return;
     const hx = me.x + me.w / 2, hy = me.y + me.h * SW.hands;
@@ -808,8 +819,10 @@
       }
       if (hit) {
         const len = Math.hypot(lx, hy), th = Math.atan2(lx, hy);
-        // keep the momentum we arrived with, along the swing's direction
-        const om = (me.vx * Math.cos(th) - me.vy * Math.sin(th)) / len;
+        // keep all the speed we arrived with: it becomes swing speed, in the direction we were heading
+        const along = me.vx * Math.cos(th) - me.vy * Math.sin(th);
+        const dirn = Math.abs(me.vx) > 30 ? Math.sign(me.vx) : (Math.sign(along) || me.face);
+        const om = dirn * Math.hypot(me.vx, me.vy) * SW.keep / len;
         me.swing = { v, len, th, om };
         v.held = clamp(Math.round(len / v.seg), 1, v.n);   // the rope point the hands hold
         me.airJumps = P.airJumps; me.cling = 0; me.wall = 0; me.lock = 0;
