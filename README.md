@@ -6,7 +6,7 @@ A portfolio you play. The words and images on the page are the platforms. Each p
 Open `projects.js`. Change `name`, `tagline`, and the `projects` list. Each project has:
 - `slug`: the short id used in the URL (`#/p/slug`)
 - `title`, `year`, `tags`, `blurb`: these become platforms
-- `url`: the live build the painting (and the room's far door) opens; `""` makes the painting lead to the room instead
+- `url`: the live build the painting opens (in the hub and in the room); `""` makes the painting lead to the room instead
 - `image`: a screenshot path such as `images/skycast.png` (leave it empty to show a colored tile)
 - `color`: the accent color for that project
 

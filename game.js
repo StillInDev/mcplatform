@@ -241,15 +241,16 @@
 
   // ---------- a project room ----------
   function buildRoom(p) {
-    const liveDoor = (x) => door({ x, label: p.verb ? p.verb + ' ↗' : 'visit site ↗', color: p.color, go: () => { window.location.href = p.url; } });
     const theme = ROOM_THEMES[p.slug] || {};
 
-    // front: the project's painting (jump in to play), then the door back to the hub
+    // front: the project's painting (jump in to play) with a big outlined PLAY over it, then the door back to the hub
     let doorX = 40;
     if (p.url) {
       const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
       painting(p, 40, pw, ph);
-      doorX = 40 + pw + 60;
+      const word = text({ x: 0, y: 740 - ph - 132, size: 96, cls: 'outline', text: (p.verb || 'visit').toUpperCase() });
+      word.style.left = Math.max(8, 40 + pw / 2 - word.offsetWidth / 2) + 'px';
+      doorX = Math.max(40 + pw + 60, word.offsetLeft + word.offsetWidth + 20);
     }
     door({ x: doorX, label: '← all projects', go: () => { location.hash = '#/'; } });
     const spawnX = doorX + 96;
@@ -279,14 +280,9 @@
       pic({ x: sx, y: top, w, h, src: s.src, color: p.color, alt: s.cap, cls: 'solid' });
       end = sx + w;
     });
-    if (p.url) {
-      text({ x: end + 70, y: 440, size: 110, cls: 'outline', text: (p.verb || 'visit').toUpperCase() });
-      liveDoor(end + 160);
-      end += 420;
-    }
     L.width = Math.max(end + 260, 2400);   // load() never makes a level narrower than 2400; scenery must reach the end
     if (theme.floor) theme.floor(L.width);
-    L.label = `${p.title}  ·  ${p.url ? 'the painting and the far door open the live site' : 'back door is on the left'}`;
+    L.label = `${p.title}  ·  ${p.url ? 'jump into the painting to ' + (p.verb || 'visit') : 'back door is on the left'}`;
     return spawnX;
   }
 
