@@ -157,8 +157,8 @@
     const endX = START + n * GAP;
     // "more soon." is a warp: touch it to fall into the endless tunnel
     const sign = text({ x: endX, y: 650, size: 44, cls: 'outline warp-sign', text: 'more soon.' });
-    deco('warp-swirl', endX + sign.offsetWidth / 2 - 90, 650 + sign.offsetHeight / 2 - 90, '', false);
-    L.warp = { el: sign };
+    const vx = endX + sign.offsetWidth / 2, vy = 650 + sign.offsetHeight / 2;
+    L.warp = { el: sign, vortex: deco('vortex', vx - 120, vy - 120, vortexSVG(), false) };
     L.width = endX + 500;
     // notes on the floor, from the start: where to go, and how to reach me
     L.notes = [{ x: 40, text: 'keep walking  →' }];
@@ -799,7 +799,7 @@
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
     L = { doors: [], art: new Map(), vines: [], bobs: [], width: 2000, near: null, label: '' };
-    me.swing = null; me.vineCd = 0; emerge = null; warpIn = null; portalOut = null;
+    me.swing = null; me.vineCd = 0; emerge = null; warpIn = null; warpOut = null; portalOut = null;
     endRace();
 
     const spawn = p ? buildRoom(p) : buildHub();
@@ -1379,6 +1379,7 @@
 
     if (fallG) { if (!paused) updateFall(dt); drawFall(); requestAnimationFrame(frame); return; }   // the warp's fall takes over
     if (warpIn) updateWarpIn(dt);
+    if (warpOut) updateWarpOut(dt);
     if (portalOut) updatePortal(dt);
     if (!paused && !busy) step(dt / 2);
     if (!paused && !busy) step(dt / 2);
@@ -1407,7 +1408,7 @@
     // squash & stretch springs back
     // Squash & stretch on a springy, slightly under-damped body, so it jiggles like jelly. Holding ↓ on
     // the ground squats (wide and low, feet planted); falling fast stretches it a little.
-    if (!dive && !(emerge && !emerge.landed) && !warpIn) {
+    if (!dive && !(emerge && !emerge.landed) && !warpIn && !warpOut) {
       const squat = (held(DOWN) || touch.d) && me.ground && !me.swing && !busy;
       let tx = 1, ty = 1;
       if (me.landHold > 0) { me.landHold -= dt; tx = me.landX; ty = me.landY; me.svx = me.svy = 0; }   // the landing squash, held a beat
@@ -1425,8 +1426,8 @@
       aimEl.style.transform = `translate(${me.x + me.w / 2 - me.wall * 6}px, ${me.y + me.h * 0.4}px) scaleX(${-me.wall})`;
       aimLine.setAttribute('transform', `rotate(${-aimAngle()})`);
     }
-    const tilt = me.swing ? -me.swing.th * 57.3 * 0.7   // lean along the vine
-      : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin();
+    const tilt = (me.swing ? -me.swing.th * 57.3 * 0.7   // lean along the vine
+      : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin()) + warpSpin();
     me.el.style.transform = `translate(${me.x}px, ${me.y}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
     if (dive || emerge) {
@@ -1553,20 +1554,64 @@
     // the sign floats above the floor; the space under it counts too, so walking into it works
     return w && me.x + me.w > w.x + 10 && me.x < w.x + w.w - 10 && me.y + me.h > w.y && me.y < GROUND;
   }
+  // The vortex: three spiral arms that twist slowly around "more soon.", and spin up into a whirl
+  // that wrings space when it takes you in or spits you back out.
+  function vortexSVG() {
+    const arms = [0, 1, 2].map(i => {
+      let d = '';
+      for (let k = 0; k <= 48; k++) {        // a spiral arm: radius grows as it winds outward
+        const u = k / 48, a = i * 2.094 + u * 5.2, r = 8 + 104 * Math.pow(u, 1.25);
+        d += (k ? ' L' : 'M') + (120 + Math.cos(a) * r).toFixed(1) + ' ' + (120 + Math.sin(a) * r * 0.78).toFixed(1);
+      }
+      return `<path d="${d}"/>`;
+    }).join('');
+    return `<svg width="240" height="240" viewBox="0 0 240 240"><g class="arms">${arms}</g><g class="arms b">${arms}</g></svg>`;
+  }
+  let warpOut = null;
+  const warpSpin = () => warpIn ? 900 * ease(Math.min(1, warpIn.t / 0.7))
+    : warpOut ? -900 * (1 - ease(Math.min(1, warpOut.t / 0.85))) : 0;
   function startWarpIn() {
     busy = true;
     const w = L.warp;
+    w.vortex.classList.add('active');
     warpIn = { t: 0, x0: me.x, y0: me.y, tx: w.x + w.w / 2 - me.w / 2, ty: w.y + w.h / 2 - me.h / 2 };
   }
   function updateWarpIn(dt) {
     const s = warpIn;
     s.t += dt;
-    const q = Math.min(1, s.t / 0.7), e = ease(q), a = q * 9;   // spiral in, shrinking
-    me.x = s.x0 + (s.tx - s.x0) * e + Math.cos(a) * 30 * (1 - q);
-    me.y = s.y0 + (s.ty - s.y0) * e + Math.sin(a) * 30 * (1 - q);
-    me.sx = me.sy = 1 - 0.9 * e;
-    if (s.t > 0.5) fade.classList.remove('off');
-    if (s.t > 0.85) { warpIn = null; startFall(); }
+    // twisted in: spiralling toward the centre, spinning faster and shrinking to nothing
+    const q = Math.min(1, s.t / 0.7), e = ease(q), a = q * 12, r = 46 * (1 - e);
+    me.x = s.x0 + (s.tx - s.x0) * e + Math.cos(a) * r;
+    me.y = s.y0 + (s.ty - s.y0) * e + Math.sin(a) * r * 0.78;
+    me.sx = me.sy = Math.max(0.02, 1 - e);
+    if (s.t > 0.55) fade.classList.remove('off');
+    if (s.t > 0.85) { warpIn = null; L.warp.vortex.classList.remove('active'); startFall(); }
+  }
+  // Escaping the fall: back in the hub, the vortex whirls up and spits the ninja out, spinning and
+  // growing as he spirals free, and he hops down to land just left of the sign.
+  function startWarpOut() {
+    const w = L.warp;
+    busy = true;
+    w.vortex.classList.add('active');
+    const cx = w.x + w.w / 2 - me.w / 2, cy = w.y + w.h / 2 - me.h / 2;
+    warpOut = { t: 0, cx, cy, tx: w.x - 70, ty: GROUND - me.h };
+    me.x = cx; me.y = cy; me.vx = me.vy = 0; me.sx = me.sy = 0.02; me.face = -1;
+    me.ground = false; me.on = null;
+  }
+  function updateWarpOut(dt) {
+    const s = warpOut;
+    s.t += dt;
+    const q = Math.min(1, s.t / 0.85), e = ease(q), a = (1 - q) * 12, r = 46 * e * (1 - e) * 4;
+    me.x = s.cx + (s.tx - s.cx) * e + Math.cos(a) * r * 0.5;
+    me.y = s.cy + (s.ty - s.cy) * q * q - Math.sin(Math.PI * q) * 70 + Math.sin(a) * r * 0.3;
+    me.sx = me.sy = 0.02 + 0.98 * e;
+    if (q >= 1) {
+      warpOut = null;
+      me.x = s.tx; me.y = s.ty; me.vy = 0; me.ground = true;
+      squishLand(0.7); dust(me.x + me.w / 2, me.y + me.h, 7);
+      setTimeout(() => L.warp && L.warp.vortex.classList.remove('active'), 250);
+      busy = false;
+    }
   }
 
   function fallSize() {
@@ -1742,11 +1787,14 @@
     if (G.crash) { c.fillStyle = `rgba(255,255,255,${Math.min(1, G.crash.t / 0.3)})`; c.fillRect(0, 0, sw, sh); }
   }
   function leaveFall() {
-    if (!fallG) return;
-    fallG = null; fallCv.hidden = true;
-    const w = L.warp;
-    me.x = w ? w.x - 80 : me.x; me.y = GROUND - me.h; me.vx = me.vy = 0; me.sx = me.sy = 1;
-    busy = false;
+    if (!fallG || fallG.crash) return;
+    fallG = null;                              // fade out of the tunnel, then get spat back out of the vortex
+    fade.classList.remove('off');
+    setTimeout(() => {
+      fallCv.hidden = true;
+      if (L.warp) startWarpOut(); else busy = false;
+      requestAnimationFrame(() => fade.classList.add('off'));
+    }, 380);
   }
 
   // ---------- popping out of a portal on a project's page ----------
