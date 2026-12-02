@@ -9,7 +9,9 @@
               wjLock: 0.18,     // seconds of reduced steering after a wall jump
               sweep: 1.2,       // seconds for the aim line to go 0° → 60° → 0°
               aimMax: 60,       // widest aim angle (degrees above horizontal)
-              grace: 0.14 };    // keep clinging this long after letting go, so you can switch arrows
+              grace: 0.14,      // keep clinging this long after letting go, so you can switch arrows
+              airJumps: 1,      // extra jumps in mid-air (1 = double jump)
+              airJump: 0.85 };  // mid-air jump strength, as a share of the ground jump
 
   const world = document.getElementById('world');
   const below = document.getElementById('below');
@@ -23,7 +25,8 @@
   let lastSlug = null, busy = false, paused = false;
   try { lastSlug = sessionStorage.getItem('lastSlug'); } catch (e) {}
   const me = { x: 60, y: 0, w: 26, h: 34, vx: 0, vy: 0, ground: false, coyote: 0, buffer: 0, face: 1, drop: 0, on: null, sx: 1, sy: 1, el: null,
-               wall: 0, cling: 0, aimT: 0, lock: 0, wj: false };   // wall: +1 wall on the right, -1 on the left
+               wall: 0, cling: 0, aimT: 0, lock: 0, wj: false,     // wall: +1 wall on the right, -1 on the left
+               airJumps: 1 };                                      // double jump: refilled on landing and on a wall
   let solids = [];   // room screenshots: solid boxes you can stand on and cling to
   let holes = [];    // hub paintings: touch one and you dive in
   let dive = null, fall = null;
@@ -81,7 +84,7 @@
   function buildHub() {
     const n = S.projects.length;
 
-    ['← →  move', 'space  jump', '↓  drop down', 'jump into a painting'].forEach((t, i) =>
+    ['← →  move', 'space  jump, twice', '↓  drop down', 'jump into a painting'].forEach((t, i) =>
       text({ x: 36, y: 610 + i * 26, size: 14, cls: 'mono ghost', solid: false, text: t }));
 
     const tag = text({ x: 250, bottom: 760, w: 440, size: 28, lh: 2.35, cls: 'para', text: S.tagline });
@@ -376,7 +379,21 @@
   const JUMP = ['Space', 'KeyZ', 'KeyK'], UP = ['ArrowUp', 'KeyW'], ENTER = ['KeyE', 'Enter'], DOWN = ['ArrowDown', 'KeyS'];
   const GAME_KEYS = [...JUMP, ...UP, ...ENTER, ...DOWN, 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'];
 
-  function pressUp() { if (clinging()) wallJump(); else if (L.near) go(L.near); else me.buffer = P.buffer; }
+  function pressUp() {
+    if (busy) return;
+    if (clinging()) wallJump();
+    else if (L.near) go(L.near);
+    else if (!me.ground && me.coyote <= 0 && me.airJumps > 0) airJump();   // a fresh press in mid-air
+    else me.buffer = P.buffer;
+  }
+  // Double jump: one more jump in mid-air, a touch weaker than the ground jump, with a puff under the feet.
+  function airJump() {
+    me.airJumps--;
+    me.vy = -P.jump * P.airJump;
+    me.wj = false; me.buffer = 0; me.on = null;
+    me.sx = 0.7; me.sy = 1.35;
+    dust(me.x + me.w / 2, me.y + me.h);
+  }
   function pressDown() { if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; } }
 
   addEventListener('keydown', e => {
@@ -435,6 +452,7 @@
     }
 
     me.coyote = me.ground ? P.coyote : me.coyote - dt;
+    if (me.ground || clinging) me.airJumps = P.airJumps;
     me.buffer -= dt;
     me.drop -= dt;
 
