@@ -183,6 +183,9 @@
   }
   const rnd = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return s - Math.floor(s); };   // steady per-index noise
 
+  // the ninja's jelly body: spring stiffness and damping for squash & stretch, and the squat shape
+  const JELLY = { k: 340, c: 13, squatX: 1.28, squatY: 0.64 };
+
   // ---------- vines: soft ropes ----------
   // Each vine is a chain of points (a verlet rope) hanging from a pivot at the top of the room. It
   // sags under gravity, sways in a breeze, gets pushed aside when the ninja brushes through it, and
@@ -820,7 +823,8 @@
   }
   function pressDown() {
     if (me.swing) { letGo(false); return; }
-    if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; }
+    // dropping through a word or ledge: a quick squish down, then the body stretches as it falls
+    if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; me.sx = 1.32; me.sy = 0.62; me.svx = me.svy = 0; }
   }
 
   // ---------- bobbing islands ----------
@@ -1150,8 +1154,18 @@
     if (on !== standing) { standing && standing.classList.remove('stood'); on && on.classList.add('stood'); standing = on; }
 
     // squash & stretch springs back
-    const r = Math.min(1, dt * 14);
-    if (!dive && !(emerge && !emerge.landed)) { me.sx += (1 - me.sx) * r; me.sy += (1 - me.sy) * r; }
+    // Squash & stretch on a springy, slightly under-damped body, so it jiggles like jelly. Holding ↓ on
+    // the ground squats (wide and low, feet planted); falling fast stretches it a little.
+    if (!dive && !(emerge && !emerge.landed)) {
+      const squat = (held(DOWN) || touch.d) && me.ground && !me.swing && !busy;
+      let tx = 1, ty = 1;
+      if (squat) { tx = JELLY.squatX; ty = JELLY.squatY; }
+      else if (!me.ground && !me.swing) { const f = Math.min(1, Math.abs(me.vy) / P.fall); tx = 1 - 0.08 * f; ty = 1 + 0.14 * f; }
+      const h = Math.min(dt, 1 / 30);
+      me.svx = (me.svx || 0) + ((tx - me.sx) * JELLY.k - (me.svx || 0) * JELLY.c) * h; me.sx += me.svx * h;
+      me.svy = (me.svy || 0) + ((ty - me.sy) * JELLY.k - (me.svy || 0) * JELLY.c) * h; me.sy += me.svy * h;
+      me.el.classList.toggle('squat', squat);
+    }
     const isClinging = me.cling > 0 && me.wall !== 0;
     me.el.classList.toggle('cling', isClinging);
     aimEl.classList.toggle('on', isClinging);

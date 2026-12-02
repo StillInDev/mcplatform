@@ -217,11 +217,18 @@ html, body {
   will-change: transform;
   z-index: 5;
 }
+/* a squishy, glossy body: a soft highlight up top, a darker belly, rounded like a gumdrop */
 #player .bod {
   position: absolute; inset: 0;
-  background: var(--ink);
-  border-radius: 9px 9px 6px 6px;
+  background:
+    radial-gradient(ellipse 60% 38% at 34% 22%, rgba(255, 255, 255, .26), transparent 70%),
+    radial-gradient(ellipse 90% 60% at 50% 100%, rgba(0, 0, 0, .35), transparent 70%),
+    var(--ink);
+  border-radius: 12px 12px 8px 8px / 13px 13px 7px 7px;
+  box-shadow: inset 0 -3px 5px rgba(0, 0, 0, .35), inset 0 2px 3px rgba(255, 255, 255, .10);
+  transition: border-radius .12s;
 }
+#player.squat .bod { border-radius: 14px 14px 6px 6px / 11px 11px 5px 5px; }   /* flattens into a blob */
 #player .eye {
   position: absolute; top: 10px;
   width: 5px; height: 8px;
