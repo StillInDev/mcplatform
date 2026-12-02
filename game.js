@@ -214,8 +214,10 @@
     'monka-bac': {
       island: 'jungle',
       front(picX) {
+        // Vines are swingable (see the swing physics below). Every other one hangs low enough
+        // (460-600px) to catch from the floor or the description; the rest are shorter.
         for (let i = 0, x = 20; x < picX + 60; i++, x += 90 + rnd(i, 7) * 140) {
-          const len = 120 + rnd(i, 8) * 260;
+          const len = i % 2 ? 460 + rnd(i, 8) * 140 : 160 + rnd(i, 8) * 260;
           // leaves at uneven gaps, on the left, the right or both sides, each a slightly different size
           let leaves = '';
           for (let j = 0, y = 18 + rnd(i, 14) * 24; y < len; j++, y += 14 + rnd(i * 31 + j, 15) * 38) {
@@ -225,7 +227,8 @@
               leaves += `<path d="M10 ${y.toFixed(1)} q ${(14 * s * k).toFixed(1)} ${(-10 * k).toFixed(1)} ${(22 * s * k).toFixed(1)} ${(2 * k).toFixed(1)} q ${(-10 * s * k).toFixed(1)} ${(8 * k).toFixed(1)} ${(-22 * s * k).toFixed(1)} ${(-2 * k).toFixed(1)}z" fill="${col}"/>`;
             }
           }
-          deco('vine', x, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path d="M10 0 q ${(rnd(i, 9) - 0.5) * 30} ${len / 2} 0 ${len}" stroke="#2a6b3a" stroke-width="3" fill="none"/>${leaves}</svg>`, false);
+          const el = deco('vine', x, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path d="M10 0 q ${(rnd(i, 9) - 0.5) * 30} ${len / 2} 0 ${len}" stroke="#2a6b3a" stroke-width="3" fill="none"/>${leaves}</svg>`, false);
+          L.vines.push({ el, px: x + 10, len });   // pivot at the top, where it hangs from
         }
       },
       floor(width) {
@@ -563,7 +566,8 @@
     dive = null; leaving = false;
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
-    L = { doors: [], art: new Map(), width: 2000, near: null, label: '' };
+    L = { doors: [], art: new Map(), vines: [], width: 2000, near: null, label: '' };
+    me.swing = null; me.vineCd = 0;
 
     const spawn = p ? buildRoom(p) : buildHub();
     L.width = Math.max(L.width, 2400);
@@ -686,7 +690,8 @@
 
   function pressUp() {
     if (busy) return;
-    if (clinging()) wallJump();
+    if (me.swing) letGo(true);
+    else if (clinging()) wallJump();
     else if (L.near) go(L.near);
     else if (!me.ground && me.coyote <= 0 && me.airJumps > 0) airJump();   // a fresh press in mid-air
     else me.buffer = P.buffer;
@@ -699,7 +704,62 @@
     me.sx = 0.7; me.sy = 1.35;
     dust(me.x + me.w / 2, me.y + me.h);
   }
-  function pressDown() { if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; } }
+  function pressDown() {
+    if (me.swing) { letGo(false); return; }
+    if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; }
+  }
+
+  // ---------- vine swinging ----------
+  // Touch a vine in mid-air and you catch it where you touched. You then swing as a pendulum
+  // around the vine's top: ← → pump the swing, jump lets go and flings you along the swing's
+  // current motion (plus a little lift), ↓ just lets go. The vine bends to follow you.
+  const SW = { reach: 16, pump: 1100, damp: 0.25, maxAngle: 2.2, boostY: 360, boostX: 1.1, maxFling: 900, regrab: 0.35, hands: 0.3 };
+  function tryGrab() {
+    if (me.swing || me.vineCd > 0 || me.ground || me.cling > 0) return;
+    const hx = me.x + me.w / 2, hy = me.y + me.h * SW.hands;
+    for (const v of L.vines) {
+      // the vine sways ±2°, so lower down it can be further from its resting line
+      if (hy > 30 && hy < v.len && Math.abs(hx - v.px) < SW.reach + hy * 0.035) {
+        const len = hy, th = Math.atan2(hx - v.px, hy);
+        // keep the momentum we arrived with, along the swing's direction
+        const om = (me.vx * Math.cos(th) - me.vy * Math.sin(th)) / len;
+        me.swing = { v, len, th, om };
+        v.el.classList.add('held');
+        me.airJumps = P.airJumps; me.cling = 0; me.wall = 0; me.lock = 0;
+        return;
+      }
+    }
+  }
+  function swingStep(dt, dir) {
+    const s = me.swing;
+    // pendulum: gravity pulls it back to hanging straight down; ← → push along the swing
+    const alpha = -(P.g / s.len) * Math.sin(s.th) + dir * SW.pump * Math.cos(s.th) / s.len;
+    s.om = (s.om + alpha * dt) * (1 - SW.damp * dt);
+    s.th += s.om * dt;
+    if (Math.abs(s.th) > SW.maxAngle) { s.th = Math.sign(s.th) * SW.maxAngle; s.om = 0; }
+    const hx = s.v.px + s.len * Math.sin(s.th), hy = s.len * Math.cos(s.th);
+    me.x = hx - me.w / 2; me.y = hy - me.h * SW.hands;
+    const vt = s.om * s.len;
+    me.vx = vt * Math.cos(s.th); me.vy = -vt * Math.sin(s.th);
+    if (dir) me.face = dir; else if (Math.abs(me.vx) > 20) me.face = Math.sign(me.vx);
+    me.ground = false; me.on = null;
+    s.v.el.style.rotate = (-s.th) + 'rad';
+  }
+  function letGo(launch) {
+    const s = me.swing;
+    if (!s) return;
+    me.swing = null;
+    me.vineCd = SW.regrab;
+    s.v.el.classList.remove('held');
+    s.v.el.style.rotate = '0rad';   // springs back (CSS transition)
+    if (launch) {
+      me.vx *= SW.boostX; me.vy -= SW.boostY;
+      const sp = Math.hypot(me.vx, me.vy);   // a big swing is a big leap, not a slingshot across the room
+      if (sp > SW.maxFling) { me.vx *= SW.maxFling / sp; me.vy *= SW.maxFling / sp; }
+      me.lock = 0.15; me.wj = true;   // let the fling carry before steering and the speed cap kick in
+      me.sx = 0.72; me.sy = 1.32;
+    }
+  }
 
   addEventListener('keydown', e => {
     if (zoomOpen) {
@@ -736,6 +796,9 @@
   function step(dt) {
     const dir = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
     const jumpHeld = held(JUMP) || held(UP) || touch.j;
+
+    me.vineCd -= dt;
+    if (me.swing) { swingStep(dt, dir); return; }
 
     me.lock -= dt;
     const speedBefore = Math.abs(me.vx);
@@ -837,6 +900,8 @@
     else if (dir === me.wall) { if (me.cling <= 0) me.aimT = 0; me.cling = P.grace; }
     else me.cling -= dt;
 
+    tryGrab();
+
     // touching a painting from any side pulls you in
     for (const h of holes) {
       if (me.x + me.w > h.x + 6 && me.x < h.x + h.w - 6 && me.y + me.h > h.y + 6 && me.y < h.y + h.h - 6) { startDive(h); break; }
@@ -905,7 +970,8 @@
       aimEl.style.transform = `translate(${me.x + me.w / 2 - me.wall * 6}px, ${me.y + me.h * 0.4}px) scaleX(${-me.wall})`;
       aimLine.setAttribute('transform', `rotate(${-aimAngle()})`);
     }
-    const tilt = (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8;
+    const tilt = me.swing ? -me.swing.th * 57.3 * 0.7   // lean along the vine
+      : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8;
     me.el.style.transform = `translate(${me.x}px, ${me.y}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
     if (dive) {
@@ -995,6 +1061,18 @@
     mk('div', 'meta', li).textContent = [p.year, ...(p.tags || [])].join(' · ');
     mk('p', '', li).textContent = p.blurb;
   });
+
+  // ---------- test hook ----------
+  // Only with ?debug in the URL: lets an automated test hold keys and step the physics a fixed
+  // number of frames, independent of the screen's refresh rate (or a hidden tab).
+  if (/[?&]debug\b/.test(location.search)) {
+    window.__pf = {
+      me, keys, get L() { return L; },
+      tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { if (!paused && !busy) { step(dt / 2); step(dt / 2); } } },
+      press(code) { dispatchEvent(new KeyboardEvent('keydown', { code })); },
+      release(code) { dispatchEvent(new KeyboardEvent('keyup', { code })); }
+    };
+  }
 
   // ---------- go ----------
   addEventListener('hashchange', load);
