@@ -852,13 +852,18 @@
   const racing = () => !!(race && !race.finished);
   const fmtTime = (t) => t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2) + 's';
   const today = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD in local time
-  function dailyBest() {
-    try { const d = JSON.parse(localStorage.getItem(RELAY_KEY)); return d && d.day === today() && typeof d.t === 'number' ? d.t : null; }
-    catch (e) { return null; }
+  // Saved as { day, t: today's best, recent: the last finished run }; both start over each day.
+  function relayToday() {
+    try {
+      const d = JSON.parse(localStorage.getItem(RELAY_KEY));
+      if (!d || d.day !== today() || typeof d.t !== 'number') return { best: null, recent: null };
+      return { best: d.t, recent: typeof d.recent === 'number' ? d.recent : d.t };
+    } catch (e) { return { best: null, recent: null }; }
   }
-  function relayHintText() {   // the line above "Max": just today's best, once there is one
-    const b = dailyBest();
-    return b != null ? 'today\'s best: ' + fmtTime(b) : '';
+  const dailyBest = () => relayToday().best;
+  function relayHintText() {   // the line above "Max", once there's a finished run today
+    const { best, recent } = relayToday();
+    return best != null ? `recent: ${fmtTime(recent)}  ·  your best: ${fmtTime(best)}` : '';
   }
   function startRace() {
     endRace();
@@ -904,8 +909,8 @@
     const r = race;
     r.finished = true;
     L.maxWord.classList.remove('relay-goal');
-    const t = Math.round(r.t * 100) / 100, best = dailyBest(), isBest = best == null || t < best;
-    if (isBest) try { localStorage.setItem(RELAY_KEY, JSON.stringify({ day: today(), t })); } catch (e) {}
+    const t = Math.round(r.t * 100) / 100, best = dailyBest();
+    try { localStorage.setItem(RELAY_KEY, JSON.stringify({ day: today(), t: best == null ? t : Math.min(best, t), recent: t })); } catch (e) {}
     L.relayHint.textContent = relayHintText();
     // the pads fade away
     r.pads.forEach((p, i) => setTimeout(() => p.el.classList.add('gone'), 300 + i * 40));
@@ -1039,6 +1044,7 @@
   }
 
   addEventListener('keydown', e => {
+    if (!L) return;   // a key pressed before the first level has loaded
     if (zoomOpen) {
       if (['Escape', 'Space', 'Enter'].includes(e.code)) { e.preventDefault(); closeZoom(); }
       else if (['ArrowRight', 'KeyD'].includes(e.code)) { e.preventDefault(); stepZoom(1); }
