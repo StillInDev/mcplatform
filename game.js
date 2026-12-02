@@ -173,6 +173,95 @@
   }
   const rnd = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return s - Math.floor(s); };   // steady per-index noise
 
+  // ---------- vines: soft ropes ----------
+  // Each vine is a chain of points (a verlet rope) hanging from a pivot at the top of the room. It
+  // sags under gravity, sways in a breeze, gets pushed aside when the ninja brushes through it, and
+  // while he swings on it the rope is pinned to his hands, so the part below trails and whips.
+  // Leaves ride along the rope, tilting with it and fluttering when it moves.
+  const ROPE = { seg: 26, g: 1400, damp: 0.975, iters: 8, wind: 75, push: 0.35, brush: 20 };
+  function makeVine(px, len, i) {
+    const n = Math.max(3, Math.round(len / ROPE.seg)), seg = len / n;
+    const pts = [];
+    for (let k = 0; k <= n; k++) pts.push({ x: 0, y: k * seg, ox: 0, oy: k * seg });   // local to the pivot
+    // leaves at uneven gaps, on the left, the right or both sides, each a slightly different size
+    const leaves = [];
+    let svgLeaves = '';
+    for (let j = 0, d = 18 + rnd(i, 14) * 24; d < len; j++, d += 14 + rnd(i * 31 + j, 15) * 38) {
+      const r = rnd(i * 31 + j, 16), sides = r < 0.3 ? [-1] : r < 0.6 ? [1] : [-1, 1];
+      for (const s of sides) {
+        const k = 0.7 + rnd(i * 31 + j, 17 + s) * 0.6, col = rnd(i * 31 + j, 19 + s) < 0.5 ? '#2f8f4e' : '#3fa45c';
+        svgLeaves += `<path d="M0 0 q ${(14 * s * k).toFixed(1)} ${(-10 * k).toFixed(1)} ${(22 * s * k).toFixed(1)} ${(2 * k).toFixed(1)} q ${(-10 * s * k).toFixed(1)} ${(8 * k).toFixed(1)} ${(-22 * s * k).toFixed(1)} ${(-2 * k).toFixed(1)}z" fill="${col}"/>`;
+        leaves.push({ d, s, phase: rnd(i * 31 + j, 23 + s) * 6.28 });
+      }
+    }
+    const el = deco('vine', px - 10, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path class="stem" stroke="#2a6b3a" stroke-width="3" fill="none" stroke-linecap="round"/>${svgLeaves}</svg>`, false);
+    const stem = el.querySelector('.stem'), leafEls = [...el.querySelectorAll('path:not(.stem)')];
+    const v = { el, px, len, n, seg, pts, leaves, stem, leafEls, phase: rnd(i, 21) * 6.28, held: -1 };
+    drawVine(v, 0);
+    return v;
+  }
+  function stepVine(v, dt, t) {
+    const pts = v.pts, n = v.n;
+    // a breeze (px/s², stronger toward the free end), different for every vine
+    const wind = ROPE.wind * (Math.sin(t * 0.9 + v.phase) + 0.4 * Math.sin(t * 2.3 + v.phase * 1.7));
+    for (let k = 1; k <= n; k++) {             // integrate (point 0 is nailed to the pivot)
+      const p = pts[k];
+      if (k === v.held) continue;
+      const vx = (p.x - p.ox) * ROPE.damp, vy = (p.y - p.oy) * ROPE.damp;
+      p.ox = p.x; p.oy = p.y;
+      p.x += vx + wind * (k / n) * dt * dt;
+      p.y += vy + ROPE.g * dt * dt;
+    }
+    // the ninja brushing through the rope shoves it along with him
+    if (v.held < 0 && !busy) {
+      const cx = me.x + me.w / 2 - v.px, cy = me.y + me.h / 2;
+      for (let k = 1; k <= n; k++) {
+        const p = pts[k], dx = p.x - cx, dy = p.y - cy;
+        if (dx * dx + dy * dy < ROPE.brush * ROPE.brush) { p.x += me.vx * dt * ROPE.push; p.y += me.vy * dt * ROPE.push * 0.5; }
+      }
+    }
+    if (v.held >= 0) {                         // pinned to the ninja's hands
+      const p = pts[v.held];
+      p.x = me.x + me.w / 2 - v.px; p.y = me.y + me.h * SW.hands;
+    }
+    // keep each link its length; the pivot (and the held point) don't move, the other end takes it all
+    const fixed = (k) => k === 0 || k === v.held;
+    for (let it = 0; it < ROPE.iters; it++) {
+      for (let k = 0; k < n; k++) {
+        const a = pts[k], b = pts[k + 1], fa = fixed(k), fb = fixed(k + 1);
+        if (fa && fb) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.001, diff = (dist - v.seg) / dist;
+        const wa = fa ? 0 : fb ? 1 : 0.5, wb = fb ? 0 : fa ? 1 : 0.5;
+        a.x += dx * diff * wa; a.y += dy * diff * wa;
+        b.x -= dx * diff * wb; b.y -= dy * diff * wb;
+      }
+    }
+  }
+  function drawVine(v, t) {
+    const pts = v.pts;
+    // smooth curve through the points: quadratic segments through the midpoints
+    let d = `M${10 + pts[0].x} ${pts[0].y}`;
+    for (let k = 1; k < pts.length - 1; k++) {
+      const mx = (pts[k].x + pts[k + 1].x) / 2, my = (pts[k].y + pts[k + 1].y) / 2;
+      d += ` Q${(10 + pts[k].x).toFixed(1)} ${pts[k].y.toFixed(1)} ${(10 + mx).toFixed(1)} ${my.toFixed(1)}`;
+    }
+    const last = pts[pts.length - 1];
+    d += ` L${(10 + last.x).toFixed(1)} ${last.y.toFixed(1)}`;
+    v.stem.setAttribute('d', d);
+    v.leaves.forEach((lf, j) => {
+      const f = Math.min(v.n - 1e-3, lf.d / v.seg), k = Math.floor(f), u = f - k;
+      const a = pts[k], b = pts[k + 1];
+      const x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u;
+      const ang = Math.atan2(b.y - a.y, b.x - a.x) * 57.3 - 90;
+      const speed = Math.min(1, Math.hypot(b.x - b.ox, b.y - b.oy) * 0.4);   // flutter more when the rope moves
+      const flutter = Math.sin(t * 7 + lf.phase) * (3 + 14 * speed) * lf.s;
+      v.leafEls[j].setAttribute('transform', `translate(${(10 + x).toFixed(1)} ${y.toFixed(1)}) rotate(${(ang + flutter).toFixed(1)})`);
+    });
+  }
+  function updateVines(dt, t) {
+    for (const v of L.vines) { stepVine(v, dt, t); drawVine(v, t); }
+  }
+
   const ROOM_THEMES = {
     // Crypt Cards: a crumbling dungeon floor, rubble and fallen bricks heaped along the ground
     'crypt-cards': {
@@ -218,17 +307,7 @@
         // (460-600px) to catch from the floor or the description; the rest are shorter.
         for (let i = 0, x = 20; x < picX + 60; i++, x += 90 + rnd(i, 7) * 140) {
           const len = i % 2 ? 460 + rnd(i, 8) * 140 : 160 + rnd(i, 8) * 260;
-          // leaves at uneven gaps, on the left, the right or both sides, each a slightly different size
-          let leaves = '';
-          for (let j = 0, y = 18 + rnd(i, 14) * 24; y < len; j++, y += 14 + rnd(i * 31 + j, 15) * 38) {
-            const r = rnd(i * 31 + j, 16), sides = r < 0.3 ? [-1] : r < 0.6 ? [1] : [-1, 1];
-            for (const s of sides) {
-              const k = 0.7 + rnd(i * 31 + j, 17 + s) * 0.6, col = rnd(i * 31 + j, 19 + s) < 0.5 ? '#2f8f4e' : '#3fa45c';
-              leaves += `<path d="M10 ${y.toFixed(1)} q ${(14 * s * k).toFixed(1)} ${(-10 * k).toFixed(1)} ${(22 * s * k).toFixed(1)} ${(2 * k).toFixed(1)} q ${(-10 * s * k).toFixed(1)} ${(8 * k).toFixed(1)} ${(-22 * s * k).toFixed(1)} ${(-2 * k).toFixed(1)}z" fill="${col}"/>`;
-            }
-          }
-          const el = deco('vine', x, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path d="M10 0 q ${(rnd(i, 9) - 0.5) * 30} ${len / 2} 0 ${len}" stroke="#2a6b3a" stroke-width="3" fill="none"/>${leaves}</svg>`, false);
-          L.vines.push({ el, px: x + 10, len });   // pivot at the top, where it hangs from
+          L.vines.push(makeVine(x + 10, len, i));
         }
       },
       floor(width) {
@@ -712,19 +791,27 @@
   // ---------- vine swinging ----------
   // Touch a vine in mid-air and you catch it where you touched. You then swing as a pendulum
   // around the vine's top: ← → pump the swing, jump lets go and flings you along the swing's
-  // current motion (plus a little lift), ↓ just lets go. The vine bends to follow you.
-  const SW = { reach: 16, pump: 1100, damp: 0.25, maxAngle: 2.2, boostY: 360, boostX: 1.1, maxFling: 900, regrab: 0.35, hands: 0.3 };
+  // current motion (plus a little lift), ↓ just lets go. The rope bends between its top and your hands.
+  const SW = { reach: 20, pump: 1100, damp: 0.25, maxAngle: 2.2, boostY: 360, boostX: 1.1, maxFling: 900, regrab: 0.35, hands: 0.3 };
   function tryGrab() {
     if (me.swing || me.vineCd > 0 || me.ground || me.cling > 0) return;
     const hx = me.x + me.w / 2, hy = me.y + me.h * SW.hands;
     for (const v of L.vines) {
-      // the vine sways ±2°, so lower down it can be further from its resting line
-      if (hy > 30 && hy < v.len && Math.abs(hx - v.px) < SW.reach + hy * 0.035) {
-        const len = hy, th = Math.atan2(hx - v.px, hy);
+      // catch the rope where it actually is right now (it sways and gets pushed around)
+      const lx = hx - v.px;
+      let hit = false;
+      for (let k = 1; k <= v.n && !hit; k++) {
+        const a = v.pts[k - 1], b = v.pts[k], ex = b.x - a.x, ey = b.y - a.y;
+        const u = clamp(((lx - a.x) * ex + (hy - a.y) * ey) / (ex * ex + ey * ey || 1), 0, 1);
+        const dx = lx - (a.x + ex * u), dy = hy - (a.y + ey * u);
+        hit = dx * dx + dy * dy < SW.reach * SW.reach && hy > 30;
+      }
+      if (hit) {
+        const len = Math.hypot(lx, hy), th = Math.atan2(lx, hy);
         // keep the momentum we arrived with, along the swing's direction
         const om = (me.vx * Math.cos(th) - me.vy * Math.sin(th)) / len;
         me.swing = { v, len, th, om };
-        v.el.classList.add('held');
+        v.held = clamp(Math.round(len / v.seg), 1, v.n);   // the rope point the hands hold
         me.airJumps = P.airJumps; me.cling = 0; me.wall = 0; me.lock = 0;
         return;
       }
@@ -743,15 +830,13 @@
     me.vx = vt * Math.cos(s.th); me.vy = -vt * Math.sin(s.th);
     if (dir) me.face = dir; else if (Math.abs(me.vx) > 20) me.face = Math.sign(me.vx);
     me.ground = false; me.on = null;
-    s.v.el.style.rotate = (-s.th) + 'rad';
   }
   function letGo(launch) {
     const s = me.swing;
     if (!s) return;
     me.swing = null;
     me.vineCd = SW.regrab;
-    s.v.el.classList.remove('held');
-    s.v.el.style.rotate = '0rad';   // springs back (CSS transition)
+    s.v.held = -1;   // the rope swings free again
     if (launch) {
       me.vx *= SW.boostX; me.vy -= SW.boostY;
       const sp = Math.hypot(me.vx, me.vy);   // a big swing is a big leap, not a slingshot across the room
@@ -945,6 +1030,7 @@
     if (!paused && walkers.length) updateWalkers(dt);
     if (!paused && monkey) { updateMonkey(dt / 2); updateMonkey(dt / 2); }
     if (dive) updateDive(dt);
+    if (L.vines.length) updateVines(dt, now / 1000);
 
     // which door are we standing in front of?
     const cx = me.x + me.w / 2;
@@ -1068,7 +1154,12 @@
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
       me, keys, get L() { return L; },
-      tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { if (!paused && !busy) { step(dt / 2); step(dt / 2); } } },
+      tick(n = 1, dt = 1 / 60) {
+        for (let i = 0; i < n; i++) {
+          if (!paused && !busy) { step(dt / 2); step(dt / 2); }
+          if (L.vines.length) updateVines(dt, (this.t = (this.t || 0) + dt));
+        }
+      },
       press(code) { dispatchEvent(new KeyboardEvent('keydown', { code })); },
       release(code) { dispatchEvent(new KeyboardEvent('keyup', { code })); }
     };

@@ -147,11 +147,7 @@ html, body {
 
 /* Monka Bac: a jungle clearing */
 .deco.jungle { height: 820px; background: linear-gradient(180deg, rgba(14, 122, 76, .16), rgba(14, 122, 76, .05) 55%, rgba(14, 122, 76, .14)); }
-.deco.vine { transform-origin: top center; animation: sway 5s ease-in-out infinite alternate; transition: rotate .9s cubic-bezier(.3, 1.6, .5, 1); }
-.deco.vine.held { animation: none; transition: none; }   /* swinging: the game sets its angle every frame */
-.deco.vine:nth-child(2n) { animation-duration: 6.5s; }
-@keyframes sway { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
-@media (prefers-reduced-motion: reduce) { .deco.vine { animation: none; } }
+.deco.vine svg { overflow: visible; }   /* the rope is simulated in game.js (makeVine) */
 
 /* wall-jump aim wedge (0°–60°), narrow end at the ninja */
 #aim { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; pointer-events: none; display: none; }
