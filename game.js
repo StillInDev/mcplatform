@@ -993,8 +993,8 @@
   // Two races start from the name in the hub. Stand on a word (it lights up under your feet) and
   // press ↓; the clock starts the moment you leave the word. ↓ on the word again restarts with the
   // clock back at 0. Mid-race, paintings, doors and the "more soon." warp are off, so a stray jump
-  // can't pull you out of the race. The line above each word shows that race's recent and best time
-  // today (kept in this browser).
+  // can't pull you out of the race. The line above each word shows that race's most recent time and
+  // your best time ever (kept in this browser; they don't reset).
   //   "Max":  the relay. Ten small pads appear in the sky at uneven distances (the next one is lit):
   //           out right, up, back left high, down, then home onto "Max".
   //   "Chow": the island run. Jump right off "Chow" onto the first floating rock island, then keep
@@ -1028,15 +1028,16 @@
   const racing = () => !!(race && !race.finished);
   const fmtTime = (t) => t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2) + 's';
   const today = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD in local time
-  // Saved per race as { day, t: today's best, recent: the last finished run }; both start over each day.
+  // Saved per race as { day, t: your best ever, recent: the last finished run }. No daily reset: older
+  // saves (from when it did reset each day) carry their best over. `day` only records the last run.
   function raceToday(id) {
     try {
       const d = JSON.parse(localStorage.getItem(RACES[id].key));
-      if (!d || d.day !== today() || typeof d.t !== 'number') return { best: null, recent: null };
+      if (!d || typeof d.t !== 'number') return { best: null, recent: null };
       return { best: d.t, recent: typeof d.recent === 'number' ? d.recent : d.t };
     } catch (e) { return { best: null, recent: null }; }
   }
-  function relayHintText(id) {   // the line above a word, once there's a finished run today
+  function relayHintText(id) {   // the line above a word, once there's a finished run
     const { best, recent } = raceToday(id);
     return best != null ? `recent: ${fmtTime(recent)}  ·  your best: ${fmtTime(best)}` : '';
   }
