@@ -117,7 +117,7 @@
     name.style.top = (tag.offsetTop - 150) + 'px';
     // the relay race starts from "Max": stand on it and press ↓
     L.maxWord = name.querySelector('.word');
-    L.relayHint = text({ x: 152, y: name.offsetTop - 22, size: 13, cls: 'mono ghost', solid: false, text: relayHintText() });
+    L.relayHint = text({ x: 152, y: name.offsetTop - 56, size: 13, cls: 'mono ghost', solid: false, text: relayHintText() });
 
     text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
 
@@ -850,8 +850,8 @@
   // lit), out to the right along a low line, up, back to the left along a high one and down, then
   // come back onto "Max" to stop the clock. The course is the same every run; the pads are small and
   // the gaps uneven, so it takes clean jumps, and two climbs need the double jump. Miss one and you
-  // fall back onto the words and climb up again. While you race, the clock and today's best time
-  // show large in the middle of the screen, behind everything. Today's best is kept in this browser.
+  // fall back onto the words and climb up again. No clock on screen while you race; today's best
+  // is kept in this browser and shown in a line above "Max".
   // Each pad: [x offset of its left edge, y offset of its surface] from Max's walkable surface, width.
   const RELAY_PADS = [
     [248, -72, 44], [438, -120, 40], [638, -68, 40], [708, -214, 40],     // out to the right, then up
@@ -860,7 +860,6 @@
   ];
   const RELAY_KEY = 'pf-relay-daily';
   let race = null;   // { pads, next, max, t, started, finished }
-  const raceEl = document.getElementById('race');
   const racing = () => !!(race && !race.finished);
   const fmtTime = (t) => t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2) + 's';
   const today = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD in local time
@@ -868,9 +867,9 @@
     try { const d = JSON.parse(localStorage.getItem(RELAY_KEY)); return d && d.day === today() && typeof d.t === 'number' ? d.t : null; }
     catch (e) { return null; }
   }
-  function relayHintText() {
+  function relayHintText() {   // the line above "Max": just today's best, once there is one
     const b = dailyBest();
-    return 'on Max, press ↓: relay race' + (b != null ? ' · today\'s best ' + fmtTime(b) : '');
+    return b != null ? 'today\'s best: ' + fmtTime(b) : '';
   }
   function startRace() {
     endRace();
@@ -886,15 +885,6 @@
     pads[0].el.classList.add('next');
     race = { pads, next: 0, max, t: 0, started: false, finished: false };
     L.maxWord.classList.add('relay-start');
-    const best = dailyBest();
-    raceEl.className = '';
-    raceEl.innerHTML = '';
-    mk('div', 'race-clock', raceEl);
-    mk('div', 'race-best', raceEl).textContent = best != null ? 'today\'s best ' + fmtTime(best) : 'no time yet today';
-    mk('div', 'race-note', raceEl).textContent = 'leave Max to start the clock';
-    raceEl.hidden = false;
-    requestAnimationFrame(() => raceEl.classList.add('on'));
-    drawRace();
   }
   function endRace() {
     if (race) {
@@ -903,10 +893,6 @@
     }
     race = null;
     if (L && L.maxWord) L.maxWord.classList.remove('relay-start', 'relay-goal');
-    raceEl.hidden = true; raceEl.className = ''; raceEl.innerHTML = '';
-  }
-  function drawRace() {
-    raceEl.querySelector('.race-clock').textContent = fmtTime(race.t);
   }
   function raceStep(dt) {
     const r = race;
@@ -914,7 +900,6 @@
     if (!r.started) {
       if (me.on === r.max) return;          // the clock waits until you leave Max
       r.started = true;
-      raceEl.querySelector('.race-note').textContent = 'follow the lit pad, then land back on Max · ↓ on Max restarts';
     }
     r.t += dt;
     if (r.next < r.pads.length) {
@@ -922,13 +907,9 @@
         r.pads[r.next].el.classList.replace('next', 'done');
         r.next++;
         if (r.next < r.pads.length) r.pads[r.next].el.classList.add('next');
-        else {                               // all ten: now head home to Max
-          L.maxWord.classList.replace('relay-start', 'relay-goal');
-          raceEl.querySelector('.race-note').textContent = 'now land back on Max!';
-        }
+        else L.maxWord.classList.replace('relay-start', 'relay-goal');   // all ten: now head home to Max
       }
     } else if (me.on === r.max) finishRace();
-    drawRace();
   }
   function finishRace() {
     const r = race;
@@ -937,11 +918,7 @@
     const t = Math.round(r.t * 100) / 100, best = dailyBest(), isBest = best == null || t < best;
     if (isBest) try { localStorage.setItem(RELAY_KEY, JSON.stringify({ day: today(), t })); } catch (e) {}
     L.relayHint.textContent = relayHintText();
-    raceEl.classList.add('done');
-    raceEl.querySelector('.race-clock').textContent = fmtTime(t);
-    raceEl.querySelector('.race-best').textContent = isBest ? 'new daily high score!' : 'today\'s best ' + fmtTime(best);
-    raceEl.querySelector('.race-note').textContent = '↓ on Max to race again';
-    // the pads fade away; the time stays in the background until you race again or leave the hub
+    // the pads fade away
     r.pads.forEach((p, i) => setTimeout(() => p.el.classList.add('gone'), 300 + i * 40));
     setTimeout(() => {
       if (race !== r) return;
