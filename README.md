@@ -14,7 +14,7 @@ Put screenshots in an `images/` folder next to `index.html`. A 16:9 or 16:10 ima
 
 ## Controls
 ← → / A D to move · Space / W / ↑ to jump (press again in mid-air to double jump) · ↓ to drop through a platform · ↑ or E at a door to go in.
-Each project in the hub is a painting. Touch one from any side and you dive in: the camera zooms, you hop over the frame and drop into the canvas, and the live build opens. The **info** door beside it goes to the project's room, which has the same painting at its front, next to the door back to the hub.
+Each project in the hub is a painting. Touch one from any side and you dive in: the camera zooms, you hop over the frame and drop into the canvas, and the live build opens. The **info** door beside it goes to the project's room, where the same painting and the door back to the hub stand on a floating island above the description (climb the description's words to reach it). Rooms can have scenery: Crypt Cards has rubble, BulletIn a cobblestone street and lamp post, Monka Bac a jungle (see ROOM_THEMES in game.js).
 In project rooms, the screenshots are solid: jump against one and hold toward it to cling; an aim line sweeps across a 0–60° wedge, and pressing ↑ (or jump) while still holding toward the wall launches you along it. Steeper means higher. Touching a wall also refills your double jump, so you can launch off and jump once more in mid-air.
 On phones, on-screen buttons appear. The **list view** button shows a plain list of links for anyone who doesn't want to play.
 

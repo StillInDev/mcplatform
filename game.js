@@ -68,15 +68,38 @@
     return b;
   }
 
+  // A door standing on the floor, or on a raised surface whose top is at y = o.floor.
   function door(o) {
     const d = mk('div', 'door', root);
+    const floor = o.floor ?? GROUND;
     d.style.left = o.x + 'px';
+    d.style.bottom = (H - floor) + 'px';
     if (o.color) d.style.setProperty('--door', o.color);
     mk('div', 'label', d).textContent = o.label;
     mk('div', 'knob', d);
     mk('div', 'prompt', d).textContent = '↑';
-    L.doors.push({ x: o.x, w: 76, el: d, go: o.go, slug: o.slug });
+    L.doors.push({ x: o.x, w: 76, floor, el: d, go: o.go, slug: o.slug });
     return d;
+  }
+
+  // A one-way ledge (land on it from above, like a word) drawn as a floating island of rock with a
+  // grassy top and roots hanging underneath. `top` is the walkable surface.
+  function island(o) {
+    const b = mk('div', 'island ledge ' + (o.cls || ''), root);
+    Object.assign(b.style, { left: o.x + 'px', top: o.top + 'px', width: o.w + 'px' });
+    const w = o.w, d = 48;   // rock hangs ~50px below the surface
+    const pts = [];
+    for (let i = 0; i <= 10; i++) {   // jagged underside, deepest in the middle
+      const t = i / 10, depth = d * Math.sin(Math.PI * t) * (0.75 + 0.25 * Math.sin(i * 2.3));
+      pts.push(`${(t * w).toFixed(1)},${(14 + depth).toFixed(1)}`);
+    }
+    b.innerHTML = `<svg width="${w}" height="${d + 30}" viewBox="0 0 ${w} ${d + 30}" aria-hidden="true">
+      <polygon class="rock" points="0,10 ${pts.join(' ')} ${w},10"/>
+      <polygon class="rock-shade" points="${w * 0.55},16 ${pts.slice(6).join(' ')} ${w},10"/>
+      <path class="roots" d="M${w * 0.3} 30 q -6 12 2 24 M${w * 0.62} 34 q 8 10 0 20 M${w * 0.45} 44 q -4 8 3 14"/>
+      <rect class="top" x="-2" y="0" width="${w + 4}" height="14" rx="7"/>
+    </svg>`;
+    return b;
   }
 
   // ---------- the hub ----------
@@ -120,38 +143,122 @@
   }
 
   // A project painting (a hole you dive into): opens the live build, or the info room if there is none.
-  // Paintings share a bottom edge at y=740, so you can always walk underneath them.
-  function painting(p, x, w, h) {
-    const art = pic({ x, y: 740 - h, w, h, src: p.image, color: p.color, alt: p.title, cls: 'painting' });
+  // In the hub paintings share a bottom edge at y=740, so you can always walk underneath them; on an
+  // island the painting stands on the surface (`bottom`) and its label goes above it.
+  function painting(p, x, w, h, bottom = 740) {
+    const art = pic({ x, y: bottom - h, w, h, src: p.image, color: p.color, alt: p.title, cls: 'painting' });
     art.style.setProperty('--c', p.color);
     L.art.set(art, { slug: p.slug, go: p.url ? () => { window.location.href = p.url; } : () => { location.hash = '#/p/' + p.slug; } });
-    text({ x: x + w / 2 - 44, y: 752, size: 13, cls: 'mono ghost', solid: false, text: p.url ? 'jump in: ' + (p.verb || 'visit') : 'jump in: info' });
+    const label = p.url ? 'jump in: ' + (p.verb || 'visit') : 'jump in: info';
+    text({ x: x + w / 2 - 44, y: bottom === 740 ? 752 : bottom - h - 26, size: 13, cls: 'mono ghost', solid: false, text: label });
     return art;
   }
+
+  // ---------- room themes: scenery that isn't platforms ----------
+  // Decorations never collide. `fg` ones are drawn in front of the ninja (foreground).
+  function deco(cls, x, y, html, fg) {
+    const e = mk('div', 'deco ' + cls + (fg ? ' fg' : ''), root);
+    e.style.left = x + 'px'; e.style.top = y + 'px';
+    e.innerHTML = html;
+    e.setAttribute('aria-hidden', 'true');
+    return e;
+  }
+  const rnd = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return s - Math.floor(s); };   // steady per-index noise
+
+  const ROOM_THEMES = {
+    // Crypt Cards: a crumbling dungeon floor, rubble and fallen bricks heaped along the ground
+    'crypt-cards': {
+      island: 'stone',
+      floor(width) {
+        for (let i = 0, x = 30; x < width - 60; i++, x += 150 + rnd(i) * 220) {
+          const w = 70 + rnd(i, 1) * 80, h = 18 + rnd(i, 2) * 22;
+          let stones = '';
+          for (let k = 0; k < 7; k++) {   // a heap: bigger stones at the bottom, smaller on top
+            const sw = w * (0.22 + rnd(i * 7 + k, 3) * 0.2), sh = sw * (0.55 + rnd(i * 7 + k, 4) * 0.3);
+            const sx = rnd(i * 7 + k, 5) * (w - sw), sy = h - sh - (k > 3 ? sh * 0.6 : 0);
+            const shade = ['#6b6760', '#57534d', '#7d786f', '#46433e'][k % 4];
+            stones += `<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sw.toFixed(1)}" height="${sh.toFixed(1)}" rx="${(sh * 0.3).toFixed(1)}" fill="${shade}" transform="rotate(${((rnd(i * 7 + k, 6) - 0.5) * 30).toFixed(0)} ${(sx + sw / 2).toFixed(1)} ${(sy + sh / 2).toFixed(1)})"/>`;
+          }
+          deco('rubble', x, GROUND - h + 4, `<svg width="${w.toFixed(0)}" height="${h.toFixed(0)}" overflow="visible">${stones}</svg>`, true);
+        }
+        deco('crypt-floor', 0, GROUND - 6, '', false).style.width = width + 'px';
+      }
+    },
+    // BulletIn: a cobblestone street with a lamp post on the right of the front area
+    'bulletin': {
+      island: 'brick',
+      front(picX) {
+        const x = picX - 110;
+        deco('lamp-glow', x - 130, 330, '', false);
+        deco('lamp-pool', x - 90, GROUND - 26, '', false);
+        deco('lamp', x, 430, `<svg width="44" height="394" viewBox="0 0 44 394" overflow="visible">
+          <path d="M22 70 V384" stroke="#1d1b18" stroke-width="7"/>
+          <path d="M8 394 h28 l-4 -14 h-20z" fill="#1d1b18"/>
+          <path d="M22 70 q0 -18 -14 -24" stroke="#1d1b18" stroke-width="4" fill="none"/>
+          <path d="M2 18 h40 l-6 30 h-28z" fill="#ffe7a8" stroke="#1d1b18" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M-2 18 L22 0 L46 18z" fill="#1d1b18"/>
+          <circle cx="22" cy="33" r="7" fill="#fff6d8"/>
+        </svg>`, true);
+      },
+      floor(width) { deco('cobbles', 0, GROUND - 14, '', false).style.width = width + 'px'; }
+    },
+    // Monka Bac: a jungle clearing, with vines hanging over the front area and foliage along the ground
+    'monka-bac': {
+      island: 'jungle',
+      front(picX) {
+        for (let i = 0, x = 20; x < picX + 60; i++, x += 90 + rnd(i, 7) * 140) {
+          const len = 120 + rnd(i, 8) * 260;
+          let leaves = '';
+          for (let y = 30; y < len; y += 34) {
+            const s = y % 68 ? 1 : -1;
+            leaves += `<path d="M10 ${y} q ${14 * s} -10 ${22 * s} 2 q ${-10 * s} 8 ${-22 * s} -2z" fill="${y % 3 ? '#2f8f4e' : '#3fa45c'}"/>`;
+          }
+          deco('vine', x, 0, `<svg width="20" height="${len.toFixed(0)}" overflow="visible"><path d="M10 0 q ${(rnd(i, 9) - 0.5) * 30} ${len / 2} 0 ${len}" stroke="#2a6b3a" stroke-width="3" fill="none"/>${leaves}</svg>`, false);
+        }
+      },
+      floor(width) {
+        deco('jungle', 0, 0, '', false).style.width = width + 'px';   // the whole room is jungle
+        for (let i = 0, x = 0; x < width; i++, x += 46 + rnd(i, 10) * 90) {
+          const fern = rnd(i, 11) > 0.55, h = fern ? 40 + rnd(i, 12) * 34 : 18 + rnd(i, 13) * 16;
+          const g = ['#1f7a3e', '#2f9a4f', '#46b45f', '#17663a'][i % 4];
+          const blades = fern
+            ? [-50, -25, 0, 25, 50].map(a => `<path d="M30 ${h} q ${a * 0.3} ${-h * 0.6} ${a * 0.55} ${-h}" stroke="${g}" stroke-width="7" stroke-linecap="round" fill="none"/>`).join('')
+            : [-14, -6, 2, 10, 16].map(a => `<path d="M30 ${h} l ${a * 0.8} ${-h * (0.6 + Math.abs(a) / 40)}" stroke="${g}" stroke-width="3" stroke-linecap="round"/>`).join('');
+          deco('foliage', x, GROUND - h + 6, `<svg width="60" height="${h.toFixed(0)}" overflow="visible">${blades}</svg>`, true);
+        }
+      }
+    }
+  };
 
   // ---------- a project room ----------
   function buildRoom(p) {
     const liveDoor = (x) => door({ x, label: p.verb ? p.verb + ' ↗' : 'visit site ↗', color: p.color, go: () => { window.location.href = p.url; } });
-    // front: the project's painting (jump in to play), then the door back to the hub
-    let doorX = 40;
-    if (p.url) {
-      const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
-      painting(p, 40, pw, ph);
-      doorX = 40 + pw + 60;
-    }
-    door({ x: doorX, label: '← all projects', go: () => { location.hash = '#/'; } });
-    const spawnX = doorX + 96;
-    const tx = doorX + 200;
+    const theme = ROOM_THEMES[p.slug] || {};
 
-    // tags, then the project name, stacked above the description (whose last line sits near the floor)
-    const desc = text({ x: tx, bottom: 762, w: 700, size: 27, lh: 2.3, cls: 'para', text: p.blurb });
-    const title = text({ x: tx, y: 0, size: 110, cls: 'display', color: p.color, text: p.title });
-    title.style.top = (desc.offsetTop - title.offsetHeight - 4) + 'px';
-    text({ x: tx + 2, y: title.offsetTop - 26, size: 17, cls: 'mono', text: [p.year, ...(p.tags || [])].join(' · ') });
+    // tags, then the project name, stacked above the description (whose last line sits near the floor);
+    // the description's words climb like a ladder up toward the floating island
+    const tx = 220;
+    const desc = text({ x: tx, bottom: 764, w: 760, size: 22, lh: 2.15, cls: 'para', text: p.blurb });
+    const title = text({ x: tx, y: 0, size: 84, cls: 'display', color: p.color, text: p.title });
+    title.style.top = (desc.offsetTop - title.offsetHeight - 2) + 'px';
+    const tags = text({ x: tx + 2, y: title.offsetTop - 24, size: 15, cls: 'mono', text: [p.year, ...(p.tags || [])].join(' · ') });
+
+    // Above the description, a floating island holding the project's painting (jump in to play)
+    // and the door back to the hub. Reach it by climbing the description and the title.
+    const top = tags.offsetTop - 74;   // the island's walkable surface; its rock clears the tags line
+    const pw = p.portrait ? 160 : 250, ph = p.portrait ? 250 : 190;
+    const ix = tx + 120;
+    let cx = ix + 40;
+    if (p.url) { painting(p, cx, pw, ph, top); cx += pw + 56; }
+    door({ x: cx, floor: top, label: '← all projects', go: () => { location.hash = '#/'; } });
+    cx += 76 + 40;
+    island({ x: ix, top, w: cx - ix, cls: theme.island || '' });
+    const spawnX = 110;
 
     // Screenshots are solid blocks (stand on top, cling to the sides). They hang high enough
     // that you can always walk underneath, and the gaps between them are wall-jump shafts.
-    const picX = Math.max(right(desc), right(title)) + 110;
+    const picX = Math.max(right(desc), right(title), cx) + 140;
+    if (theme.front) theme.front(picX);
     const main = p.portrait ? { w: 210, h: 420, y: 300 } : { w: 440, h: 254, y: 470 };
     text({ x: picX, y: main.y - 30, size: 15, cls: 'mono ghost', solid: false, text: 'screenshot ↓' });
     text({ x: picX - 250, y: 250, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
@@ -172,8 +279,9 @@
       end += 420;
     }
     L.width = end + 260;
-    L.label = `${p.title}  ·  ${p.url ? 'the painting and the far door open the live site' : 'back door is on the left'}`;
-    return spawnX;   // just right of the hub door, not inside it
+    if (theme.floor) theme.floor(L.width);
+    L.label = `${p.title}  ·  ${p.url ? 'the painting and the far door open the live site' : 'climb to the door to go back'}`;
+    return spawnX;
   }
 
   // ---------- loading / routing ----------
@@ -238,7 +346,7 @@
   function worldPos(e) { let x = 0, y = 0; while (e && e !== world) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return { x, y }; }
   function collect() {
     // paintings are not platforms: they're holes you dive into
-    platforms = [...root.querySelectorAll('.word, .pic:not(.painting)')].map(e => {
+    platforms = [...root.querySelectorAll('.word, .ledge, .pic:not(.painting)')].map(e => {
       const { x, y } = worldPos(e), isWord = e.classList.contains('word'), h = e.offsetHeight;
       return { el: e, x: x + (isWord ? 2 : 0), w: e.offsetWidth - (isWord ? 4 : 0), y: y + (isWord ? Math.round(h * 0.22) : 0),
                h, solid: e.classList.contains('solid') };
@@ -498,7 +606,8 @@
 
     // which door are we standing in front of?
     const cx = me.x + me.w / 2;
-    const near = (me.ground && !busy) ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4) || null : null;
+    const feet = me.y + me.h;
+    const near = (me.ground && !busy) ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4 && Math.abs(feet - d.floor) < 4) || null : null;
     if (near !== L.near) {
       if (L.near) L.near.el.classList.remove('near');
       if (near) near.el.classList.add('near');
