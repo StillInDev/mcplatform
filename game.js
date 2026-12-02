@@ -155,7 +155,10 @@
     }
 
     const endX = START + n * GAP;
-    text({ x: endX, y: 650, size: 44, cls: 'outline', text: 'more soon.' });
+    // "more soon." is a warp: touch it to fall into the endless tunnel
+    const sign = text({ x: endX, y: 650, size: 44, cls: 'outline warp-sign', text: 'more soon.' });
+    deco('warp-swirl', endX + sign.offsetWidth / 2 - 90, 650 + sign.offsetHeight / 2 - 90, '', false);
+    L.warp = { el: sign };
     L.width = endX + 500;
     L.label = `${n} projects  ·  keep walking  →`;
 
@@ -673,7 +676,7 @@
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
     L = { doors: [], art: new Map(), vines: [], bobs: [], width: 2000, near: null, label: '' };
-    me.swing = null; me.vineCd = 0; emerge = null;
+    me.swing = null; me.vineCd = 0; emerge = null; warpIn = null; portalOut = null;
     endRace();
 
     const spawn = p ? buildRoom(p) : buildHub();
@@ -724,6 +727,13 @@
     try { back = sessionStorage.getItem('emerge'); sessionStorage.removeItem('emerge'); } catch (e) {}
     const h = back && holes.find(h => h.slug === back);
     if (h) startEmerge(h);
+    // arriving from the warp's fall: pop out of a portal on this project's page
+    let portal = null;
+    try { portal = JSON.parse(sessionStorage.getItem('portal') || 'null'); } catch (e) {}
+    if (portal && p && portal.slug === p.slug) {   // only the page the shard sent you to uses it up
+      try { sessionStorage.removeItem('portal'); } catch (e) {}
+      startPortal(portal.tier, spawn);
+    }
     cam = camTarget();
     requestAnimationFrame(() => fade.classList.add('off'));
   }
@@ -740,6 +750,7 @@
     solids = platforms.filter(p => p.solid);
     holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go,
                                               floor: info.floor ?? GROUND }));   // floor: what you land on below it
+    if (L.warp) { const { x, y } = worldPos(L.warp.el); Object.assign(L.warp, { x, y, w: L.warp.el.offsetWidth, h: L.warp.el.offsetHeight }); }
   }
 
   // ---------- diving into a painting ----------
@@ -1062,6 +1073,12 @@
   }
 
   addEventListener('keydown', e => {
+    if (fallG) {   // falling: arrows steer, Esc leaves
+      if (e.code === 'Escape') leaveFall();
+      if (GAME_KEYS.includes(e.code)) e.preventDefault();
+      keys[e.code] = true;
+      return;
+    }
     if (zoomOpen) {
       if (['Escape', 'Space', 'Enter'].includes(e.code)) { e.preventDefault(); closeZoom(); }
       else if (['ArrowRight', 'KeyD'].includes(e.code)) { e.preventDefault(); stepZoom(1); }
@@ -1203,6 +1220,7 @@
     else me.cling -= dt;
 
     tryGrab();
+    if (!busy && warpTouched()) { startWarpIn(); return; }
 
     // jumping into a painting pulls you in (only while rising, so dropping past one while
     // hopping between islands doesn't send you into its game by accident)
@@ -1244,6 +1262,9 @@
     const dt = Math.min(1 / 30, (now - last) / 1000);
     last = now;
 
+    if (fallG) { if (!paused) updateFall(dt); drawFall(); requestAnimationFrame(frame); return; }   // the warp's fall takes over
+    if (warpIn) updateWarpIn(dt);
+    if (portalOut) updatePortal(dt);
     if (!paused && !busy) step(dt / 2);
     if (!paused && !busy) step(dt / 2);
     if (!paused && walkers.length) updateWalkers(dt);
@@ -1271,7 +1292,7 @@
     // squash & stretch springs back
     // Squash & stretch on a springy, slightly under-damped body, so it jiggles like jelly. Holding ↓ on
     // the ground squats (wide and low, feet planted); falling fast stretches it a little.
-    if (!dive && !(emerge && !emerge.landed)) {
+    if (!dive && !(emerge && !emerge.landed) && !warpIn) {
       const squat = (held(DOWN) || touch.d) && me.ground && !me.swing && !busy;
       let tx = 1, ty = 1;
       if (squat) { tx = JELLY.squatX; ty = JELLY.squatY; }
@@ -1289,7 +1310,7 @@
       aimLine.setAttribute('transform', `rotate(${-aimAngle()})`);
     }
     const tilt = me.swing ? -me.swing.th * 57.3 * 0.7   // lean along the vine
-      : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8;
+      : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin();
     me.el.style.transform = `translate(${me.x}px, ${me.y}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
     if (dive || emerge) {
@@ -1383,6 +1404,284 @@
     mk('div', 'meta', li).textContent = [p.year, ...(p.tags || [])].join(' · ');
     mk('p', '', li).textContent = p.blurb;
   });
+
+  // ---------- the warp: "more soon." → an endless fall → a project's info page ----------
+  // Touch "more soon." at the end of the hub and the ninja is pulled into it. You then fall down a
+  // cosmic tunnel, seen from just behind, steering ← ↑ ↓ → across the whole screen. Crystal shards,
+  // each belonging to one of the projects, start as specks far ahead and grow as they rush at you.
+  // They come in walls with a gap (ringed in gold) to steer through; the further you fall, the closer
+  // the walls and the tighter the gaps. Touch a shard and you're sent to its project's info page,
+  // where a portal opens in the floor and shoots you out — the deeper you got, the bigger the launch.
+  const FG = {
+    W: 1000,                // tunnel width (world units) at the ninja's depth; height follows the screen
+    zn: 300, far: 7200,     // the ninja's depth, and how far ahead shards appear
+    speed0: 950, speedMax: 1700,
+    spacing0: 1500, spacingMin: 520,     // distance between walls
+    gap0: 300, gapMin: 105,              // radius of the way through
+    density0: 0.35, density1: 1,         // how full a wall is
+    hardAt: 70000,                       // distance at which it's as hard as it gets (700 m)
+    cell: 175, r: 64, ninjaR: 24,
+    acc: 3400, max: 720, drag: 5, follow: 0.15,
+    tiers: [80, 220, 420, 700]           // metres needed for launch 2, 3, 4 and 5
+  };
+  let fallG = null, warpIn = null, fallCv = null, fctx = null, fdpr = 1;
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // "more soon." at the end of the hub: touching it starts the warp
+  function warpTouched() {
+    const w = L.warp;
+    // the sign floats above the floor; the space under it counts too, so walking into it works
+    return w && me.x + me.w > w.x + 10 && me.x < w.x + w.w - 10 && me.y + me.h > w.y && me.y < GROUND;
+  }
+  function startWarpIn() {
+    busy = true;
+    const w = L.warp;
+    warpIn = { t: 0, x0: me.x, y0: me.y, tx: w.x + w.w / 2 - me.w / 2, ty: w.y + w.h / 2 - me.h / 2 };
+  }
+  function updateWarpIn(dt) {
+    const s = warpIn;
+    s.t += dt;
+    const q = Math.min(1, s.t / 0.7), e = ease(q), a = q * 9;   // spiral in, shrinking
+    me.x = s.x0 + (s.tx - s.x0) * e + Math.cos(a) * 30 * (1 - q);
+    me.y = s.y0 + (s.ty - s.y0) * e + Math.sin(a) * 30 * (1 - q);
+    me.sx = me.sy = 1 - 0.9 * e;
+    if (s.t > 0.5) fade.classList.remove('off');
+    if (s.t > 0.85) { warpIn = null; startFall(); }
+  }
+
+  function fallSize() {
+    fdpr = Math.min(2, devicePixelRatio || 1);
+    fallCv.width = innerWidth * fdpr; fallCv.height = innerHeight * fdpr;
+    if (fallG) fallG.H = FG.W * innerHeight / innerWidth;
+  }
+  function startFall() {
+    if (!fallCv) {
+      fallCv = mk('canvas', '', document.body); fallCv.id = 'fallgame';
+      fctx = fallCv.getContext('2d');
+      addEventListener('resize', () => fallG && fallSize());
+    }
+    fallG = { t: 0, dist: 0, x: 0, y: 0, vx: 0, vy: 0, H: 600, waves: [], stars: [], rings: [], gx: 0, gy: 0, crash: null, sy: 1 };
+    fallSize();
+    const G = fallG;
+    for (let i = 0; i < 160; i++) G.stars.push({ x: rand(-1.4, 1.4) * FG.W, y: rand(-1.4, 1.4) * G.H, z: rand(60, FG.far), c: Math.random() < 0.3 ? 1 : 0 });
+    for (let i = 0; i < 14; i++) G.rings.push({ z: FG.far * (i + 1) / 14, ph: rand(0, 6.28) });
+    for (let z = 2600; z < FG.far; z += FG.spacing0) addWave(z);
+    fallCv.hidden = false;
+    requestAnimationFrame(() => fade.classList.add('off'));
+  }
+  function addWave(z) {
+    const G = fallG, H = G.H;
+    const f = clamp((G.dist + z - FG.zn) / FG.hardAt, 0, 1);
+    const gapR = lerp(FG.gap0, FG.gapMin, f), density = lerp(FG.density0, FG.density1, f);
+    const speed = lerp(FG.speed0, FG.speedMax, f), spacing = lerp(FG.spacing0, FG.spacingMin, f);
+    // the next gap is always within reach of the last one
+    const reach = FG.max * (spacing / speed) * 0.6;
+    G.gx = clamp(G.gx + rand(-reach, reach), -FG.W / 2 + gapR + 20, FG.W / 2 - gapR - 20);
+    G.gy = clamp(G.gy + rand(-reach, reach), -H / 2 + gapR + 20, H / 2 - gapR - 20);
+    const shards = [];
+    for (let cx = -FG.W / 2 - FG.cell / 2; cx <= FG.W / 2 + FG.cell / 2; cx += FG.cell) {
+      for (let cy = -H / 2 - FG.cell / 2; cy <= H / 2 + FG.cell / 2; cy += FG.cell) {
+        if (Math.random() > density) continue;
+        const x = cx + rand(-0.3, 0.3) * FG.cell, y = cy + rand(-0.3, 0.3) * FG.cell, r = FG.r * rand(0.75, 1.15);
+        if (Math.hypot(x - G.gx, y - G.gy) < gapR + r * 0.9) continue;   // keep the way through clear
+        const p = S.projects[Math.floor(Math.random() * S.projects.length)];
+        shards.push({ x, y, r, p, rot: rand(0, 6.28), spin: rand(-0.8, 0.8), shape: Array.from({ length: 6 }, () => rand(0.7, 1.15)) });
+      }
+    }
+    G.waves.push({ z, gx: G.gx, gy: G.gy, gapR, shards });
+  }
+
+  function updateFall(dt) {
+    const G = fallG;
+    G.t += dt;
+    if (G.crash) {                                // a shard hit: white flash, then off to its page
+      G.crash.t += dt;
+      if (G.crash.t > 0.45 && !G.crash.left) {
+        G.crash.left = true;
+        const m = G.dist / 100, tier = 1 + FG.tiers.filter(v => m >= v).length;
+        try { sessionStorage.setItem('portal', JSON.stringify({ slug: G.crash.p.slug, tier, m: Math.round(m) })); } catch (e) {}
+        fade.classList.remove('off');
+        setTimeout(() => { fallCv.hidden = true; fallG = null; location.hash = '#/p/' + G.crash.p.slug; }, 380);
+      }
+      return;
+    }
+    const f = clamp(G.dist / FG.hardAt, 0, 1), speed = lerp(FG.speed0, FG.speedMax, f);
+    // steering in the plane across the tunnel
+    const dx = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
+    const dy = ((held(['ArrowDown', 'KeyS']) || touch.d) ? 1 : 0) - ((held(['ArrowUp', 'KeyW', 'Space']) || touch.j) ? 1 : 0);
+    G.vx = dx ? clamp(G.vx + dx * FG.acc * dt, -FG.max, FG.max) : G.vx * Math.max(0, 1 - FG.drag * dt);
+    G.vy = dy ? clamp(G.vy + dy * FG.acc * dt, -FG.max, FG.max) : G.vy * Math.max(0, 1 - FG.drag * dt);
+    const bx = FG.W / 2 - 40, by = G.H / 2 - 40;
+    G.x = clamp(G.x + G.vx * dt, -bx, bx); G.y = clamp(G.y + G.vy * dt, -by, by);
+    // everything rushes toward you
+    const dz = speed * dt;
+    G.dist += dz;
+    for (const s of G.stars) { s.pz = s.z; s.z -= dz * 1.4; if (s.z < 40) { s.z += FG.far; s.pz = s.z; s.x = rand(-1.4, 1.4) * FG.W; s.y = rand(-1.4, 1.4) * G.H; } }
+    for (const r of G.rings) { r.z -= dz; if (r.z < 40) r.z += FG.far; }
+    for (const w of G.waves) {
+      const before = w.z;
+      w.z -= dz;
+      for (const s of w.shards) s.rot += s.spin * dt;
+      if (before > FG.zn && w.z <= FG.zn) {        // the wall reaches the ninja: did he find the gap?
+        for (const s of w.shards) {
+          if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s }; break; }
+        }
+      }
+    }
+    G.waves = G.waves.filter(w => w.z > 40);
+    const last = G.waves[G.waves.length - 1];
+    if (!last || last.z < FG.far - lerp(FG.spacing0, FG.spacingMin, f)) addWave((last ? last.z : FG.far) + lerp(FG.spacing0, FG.spacingMin, f));
+    G.sy += ((1 + Math.min(0.12, Math.abs(G.vy) / FG.max * 0.12)) - G.sy) * Math.min(1, dt * 10);
+  }
+
+  function drawFall() {
+    const G = fallG, c = fctx, sw = innerWidth, sh = innerHeight, base = sw / FG.W;
+    c.setTransform(fdpr, 0, 0, fdpr, 0, 0);
+    const camx = G.x * FG.follow, camy = G.y * FG.follow, cx = sw / 2, cy = sh / 2;
+    const k = (z) => base * FG.zn / z;
+    const P2 = (x, y, z) => [cx + (x - camx) * k(z), cy + (y - camy) * k(z)];
+    // the deep tunnel: dark at its heart, blue-violet toward the edges
+    const [vx, vy] = P2(0, 0, FG.far);
+    const bg = c.createRadialGradient(vx, vy, 0, vx, vy, Math.max(sw, sh) * 0.85);
+    bg.addColorStop(0, '#04030f'); bg.addColorStop(0.35, '#120d3a'); bg.addColorStop(0.75, '#231a5e'); bg.addColorStop(1, '#2f2a7a');
+    c.fillStyle = bg; c.fillRect(0, 0, sw, sh);
+    // swirling rings streaming past
+    const sorted = [...G.rings].sort((a, b) => b.z - a.z);
+    for (const r of sorted) {
+      const [rx, ry] = P2(Math.sin(r.ph + G.t * 0.6) * 40, Math.cos(r.ph + G.t * 0.5) * 30, r.z);
+      const R = FG.W * 0.85 * k(r.z), a = 0.04 + 0.22 * (1 - r.z / FG.far);
+      c.strokeStyle = `rgba(150, 120, 255, ${a.toFixed(3)})`; c.lineWidth = Math.max(1, 26 * k(r.z) / base);
+      c.beginPath(); c.ellipse(rx, ry, R, R * 0.78, r.ph + G.t * 0.15, 0, Math.PI * 2); c.stroke();
+    }
+    // stars, drawn as short streaks toward you
+    for (const s of G.stars) {
+      const [x1, y1] = P2(s.x, s.y, s.z), [x0, y0] = P2(s.x, s.y, Math.min(FG.far, s.pz + 120));
+      const a = Math.min(1, (1 - s.z / FG.far) * 1.3);
+      c.strokeStyle = s.c ? `rgba(140, 220, 255, ${a})` : `rgba(255, 255, 255, ${a * 0.8})`;
+      c.lineWidth = Math.max(0.8, 2.2 * k(s.z) / base);
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    }
+    // walls of shards, far ones first
+    const waves = [...G.waves].sort((a, b) => b.z - a.z);
+    for (const w of waves) {
+      if (w.z < 60) continue;
+      const kk = k(w.z), fadeIn = clamp((FG.far - w.z) / 1500, 0, 1);
+      // the way through: a soft golden ring
+      const [gx, gy] = P2(w.gx, w.gy, w.z);
+      c.strokeStyle = `rgba(255, 205, 110, ${(0.55 * fadeIn).toFixed(3)})`; c.lineWidth = Math.max(1, 7 * kk / base);
+      c.beginPath(); c.arc(gx, gy, w.gapR * kk, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = `rgba(255, 240, 200, ${(0.25 * fadeIn).toFixed(3)})`; c.lineWidth = Math.max(1, 18 * kk / base);
+      c.beginPath(); c.arc(gx, gy, w.gapR * kk * 0.92, 0, Math.PI * 2); c.stroke();
+      for (const s of w.shards) {
+        const [x, y] = P2(s.x, s.y, w.z), R = s.r * kk;
+        if (x < -R || x > sw + R || y < -R || y > sh + R) continue;
+        c.globalAlpha = fadeIn * (w.z < FG.zn ? clamp(w.z / FG.zn, 0, 1) : 1);
+        c.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = s.rot + i * Math.PI / 3, rr = R * s.shape[i];
+          const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr * 0.75;
+          i ? c.lineTo(px, py) : c.moveTo(px, py);
+        }
+        c.closePath();
+        const g = c.createLinearGradient(x - R, y - R, x + R, y + R);
+        g.addColorStop(0, '#e6dcff'); g.addColorStop(0.45, s.p.color); g.addColorStop(1, '#1b1240');
+        c.fillStyle = g; c.fill();
+        c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = Math.max(1, 2.5 * kk / base); c.stroke();
+        if (R > 22) {                              // close enough to read: whose page it leads to
+          c.fillStyle = 'rgba(255,255,255,0.9)'; c.font = `700 ${Math.round(R * 0.42)}px Fraunces, Georgia, serif`;
+          c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s.p.title[0], x, y);
+        }
+        c.globalAlpha = 1;
+      }
+    }
+    // the ninja, seen from just behind: a squishy dark gumdrop with a red scarf
+    const [nx, ny] = P2(G.x, G.y, FG.zn), u = base * 1.7;
+    c.save(); c.translate(nx, ny); c.rotate(clamp(G.vx / FG.max, -1, 1) * 0.3);
+    c.scale(1 / Math.sqrt(G.sy), G.sy);
+    const bw = 26 * u, bh = 30 * u;
+    c.fillStyle = '#17140f'; c.strokeStyle = '#f2ede3'; c.lineWidth = 2.5;
+    c.beginPath(); c.roundRect(-bw / 2, -bh / 2, bw, bh, [bw * 0.48, bw * 0.48, bw * 0.3, bw * 0.3]); c.fill(); c.stroke();
+    const hl = c.createRadialGradient(-bw * 0.15, -bh * 0.25, 0, -bw * 0.15, -bh * 0.25, bw * 0.5);
+    hl.addColorStop(0, 'rgba(255,255,255,0.28)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = hl; c.fill();
+    c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#ff4f2e';
+    c.fillRect(-bw / 2 - 3, bh * 0.08, bw + 6, bh * 0.15);
+    c.restore();
+    // depth, controls, and which colour goes where
+    const m = Math.floor(G.dist / 100);
+    c.fillStyle = '#f2ede3'; c.textAlign = 'center'; c.textBaseline = 'top';
+    c.font = '900 34px Fraunces, Georgia, serif'; c.fillText(m + ' m', sw / 2, 18);
+    c.font = '500 12px "JetBrains Mono", monospace'; c.fillStyle = 'rgba(242,237,227,0.7)';
+    c.fillText('← ↑ ↓ →  steer through the gold rings  ·  a shard sends you to its project  ·  esc to leave', sw / 2, 60);
+    c.textAlign = 'left'; c.textBaseline = 'middle';
+    S.projects.forEach((p, i) => {
+      const y = sh - 22 - i * 20;
+      c.fillStyle = p.color; c.fillRect(16, y - 6, 12, 12);
+      c.fillStyle = 'rgba(242,237,227,0.8)'; c.fillText(p.title, 34, y);
+    });
+    if (G.crash) { c.fillStyle = `rgba(255,255,255,${Math.min(1, G.crash.t / 0.3)})`; c.fillRect(0, 0, sw, sh); }
+  }
+  function leaveFall() {
+    if (!fallG) return;
+    fallG = null; fallCv.hidden = true;
+    const w = L.warp;
+    me.x = w ? w.x - 80 : me.x; me.y = GROUND - me.h; me.vx = me.vy = 0; me.sx = me.sy = 1;
+    busy = false;
+  }
+
+  // ---------- popping out of a portal on a project's page ----------
+  // A flat, swirling portal opens in the floor somewhere on the page and shoots the ninja out. How far
+  // you fell picks the launch: 1 pop, 2 spring, 3 flip, 4 rocket, 5 supernova.
+  const LAUNCH = [
+    null,
+    { name: 'pop',       vy: -650,  vx: 0,   turns: 0, trail: 0,   burst: 0,  stretch: 1.25 },
+    { name: 'spring',    vy: -1050, vx: 120, turns: 0, trail: 0,   burst: 6,  stretch: 1.7 },
+    { name: 'flip',      vy: -1250, vx: 220, turns: 1, trail: 0,   burst: 8,  stretch: 1.45 },
+    { name: 'rocket',    vy: -1420, vx: 560, turns: 2, trail: 1.1, burst: 12, stretch: 1.5 },
+    { name: 'supernova', vy: -1850, vx: 280, turns: 3, trail: 1.8, burst: 26, stretch: 1.6 }
+  ];
+  let portalOut = null;
+  function startPortal(tier, nearX) {
+    const L1 = LAUNCH[clamp(tier, 1, 5)];
+    const x = nearX + 170 + Math.random() * 320;
+    const el = mk('div', 'portal', root);
+    el.style.left = (x - 75) + 'px'; el.style.top = (GROUND - 26) + 'px';
+    mk('div', 'tier', el).textContent = L1.name;
+    busy = true;
+    me.x = x - me.w / 2; me.y = GROUND - me.h; me.vx = me.vy = 0; me.el.style.opacity = 0;
+    portalOut = { L: L1, x, el, t: 0, launched: false, dir: Math.random() < 0.5 ? -1 : 1, trailT: 0, spin: null };
+    requestAnimationFrame(() => el.classList.add('open'));
+  }
+  function spark(x, y, dx, dy, big) {
+    const s = mk('i', 'spark' + (big ? ' big' : ''), root);
+    s.style.left = x + 'px'; s.style.top = y + 'px';
+    s.style.setProperty('--dx', dx + 'px'); s.style.setProperty('--dy', dy + 'px');
+    setTimeout(() => s.remove(), 900);
+  }
+  function updatePortal(dt) {
+    const po = portalOut, L1 = po.L;
+    po.t += dt;
+    if (!po.launched && po.t > 0.55) {             // out you go
+      po.launched = true;
+      me.el.style.opacity = 1;
+      me.vy = L1.vy; me.vx = L1.vx * po.dir; me.face = po.dir || 1;
+      me.ground = false; me.on = null; me.lock = 0.35; me.wj = true;
+      me.sx = 1 / Math.sqrt(L1.stretch); me.sy = L1.stretch; me.svx = me.svy = 0;
+      po.spin = L1.turns ? { t: 0, dur: 2 * Math.abs(L1.vy) / P.g * 0.85, turns: L1.turns * (po.dir || 1) } : null;
+      for (let i = 0; i < L1.burst; i++) { const a = -Math.PI * (i + 0.5) / L1.burst; spark(po.x, GROUND - 12, Math.cos(a) * rand(60, 160), Math.sin(a) * rand(60, 200), L1.burst > 20); }
+      busy = false;
+    }
+    if (po.launched) {
+      if (po.spin) { po.spin.t += dt; if (po.spin.t >= po.spin.dur) po.spin = null; }
+      if (L1.trail && po.t < 0.55 + L1.trail && !me.ground) {
+        po.trailT -= dt;
+        if (po.trailT <= 0) { po.trailT = 0.025; spark(me.x + me.w / 2, me.y + me.h / 2, rand(-14, 14), rand(-10, 18), L1.burst > 20); }
+      }
+      if (po.t > 1.3 && !po.closing) { po.closing = true; po.el.classList.add('close'); setTimeout(() => po.el.remove(), 500); }
+      if (po.closing && !po.spin && (me.ground || po.t > 4)) portalOut = null;
+    }
+  }
+  const portalSpin = () => portalOut && portalOut.spin ? portalOut.spin.turns * 360 * ease(Math.min(1, portalOut.spin.t / portalOut.spin.dur)) : 0;
 
   // ---------- test hook ----------
   // Only with ?debug in the URL: lets an automated test hold keys and step the physics a fixed
