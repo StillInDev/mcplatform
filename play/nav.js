@@ -51,9 +51,22 @@
     nav.innerHTML =
       `<a href="${home}#/" aria-label="Portfolio">${HOME}<span>portfolio</span></a>` +
       `<a href="${home}#/p/${g.slug}" aria-label="About this project">${DOC}<span>about this project</span></a>`;
-    // land back in front of this project's painting
-    // (and come back out of it: the hub plays its coming-out-of-the-painting animation)
-    nav.firstChild.addEventListener('click', () => { try { sessionStorage.setItem('lastSlug', g.slug); sessionStorage.setItem('emerge', g.slug); } catch (e) {} });
+    // Follow the nav's links ourselves, at the window in the capture phase: that runs before any game's
+    // own handlers, so a game that swallows clicks or keys (Monka Bac's tutorial cancels every click
+    // outside the step it's teaching; age gates, modals) can't stop the way home.
+    const follow = (a, e) => {
+      e.preventDefault(); e.stopImmediatePropagation();
+      // home: land back in front of this project's painting, and come back out of it
+      // (the hub plays its coming-out-of-the-painting animation)
+      if (a === nav.firstChild) { try { sessionStorage.setItem('lastSlug', g.slug); sessionStorage.setItem('emerge', g.slug); } catch (err) {} }
+      location.href = a.href;
+    };
+    addEventListener('click', e => { const a = e.target instanceof Element && e.target.closest('#pf-nav a'); if (a) follow(a, e); }, true);
+    addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const a = document.activeElement instanceof Element && document.activeElement.closest('#pf-nav a');
+      if (a) follow(a, e);
+    }, true);
     // Edge detection: a label is centred under its button, so near the screen's left edge it would be
     // cut off. Just before it shows, measure it and slide it back inside the screen (8px margin).
     nav.querySelectorAll('a').forEach(a => {
