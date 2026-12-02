@@ -370,6 +370,30 @@ html, body {
 @keyframes pad-in { from { transform: scale(.2) translateY(-20px); opacity: 0; } }
 @keyframes pad-glow { 50% { box-shadow: 0 0 0 9px rgba(255,79,46,0); } }
 @keyframes goal-pulse { 50% { opacity: .45; } }
+/* the island run: the next island's grass glows; the final time pops up big and red */
+/* mid island race the paintings and doors fade back so the moved islands read clearly */
+.pic.painting, .door { transition: opacity .4s; }
+#world.island-race .pic.painting, #world.island-race .door { opacity: .18; }
+.island.next .top { fill: var(--accent); animation: goal-pulse .8s ease-in-out infinite; }
+#race-final {
+  position: fixed; left: 50%; top: 50%; z-index: 9;
+  transform: translate(-50%, -50%) scale(.6);
+  font: 700 clamp(84px, 17vw, 240px)/1 var(--mono); letter-spacing: -.04em; font-variant-numeric: tabular-nums;
+  color: var(--accent); text-shadow: 6px 6px 0 var(--ink);
+  pointer-events: none; opacity: 0;
+  transition: opacity .35s, transform .45s cubic-bezier(.2,.8,.25,1.3);
+}
+#race-final[hidden] { display: none; }
+#race-final.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+/* the recent / best line above each race's word ("Max" one line, "Chow" a line higher) */
+.word:has(.race-line) { position: relative; }
+.race-line {
+  position: absolute; left: 2px; bottom: calc(100% + 31px);
+  font: 500 13px/1 var(--mono); letter-spacing: 0; white-space: nowrap;
+  color: var(--muted); pointer-events: none;
+}
+.race-line.chow { bottom: calc(100% + 53px); }
 .word.relay-start { color: var(--accent); }
 .word.relay-goal { color: var(--accent); animation: goal-pulse 0.8s ease-in-out infinite; }
 

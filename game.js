@@ -115,9 +115,17 @@
     const tag = text({ x: 250, bottom: 760, w: 440, size: 28, lh: 2.35, cls: 'para', text: S.tagline });
     const name = text({ x: 150, y: 0, size: 96, cls: 'display', text: S.name });
     name.style.top = (tag.offsetTop - 150) + 'px';
-    // the relay race starts from "Max": stand on it and press ↓
-    L.maxWord = name.querySelector('.word');
-    L.relayHint = text({ x: 152, y: name.offsetTop - 56, size: 13, cls: 'mono ghost', solid: false, text: relayHintText() });
+    // two races start from the name: stand on "Max" or "Chow" and press ↓. Each shows its own
+    // recent / best line above its word (Chow's sits a line higher so the two don't run together).
+    const [maxW, chowW] = name.querySelectorAll('.word');
+    L.maxWord = maxW;
+    L.raceStarts = { max: maxW, chow: chowW };
+    // (the lines hang off the words themselves, so they stay put if the web font loads late and reflows the name)
+    L.raceHints = {};
+    for (const [id, w] of Object.entries(L.raceStarts)) {
+      L.raceHints[id] = mk('span', 'race-line ' + id, w);
+      L.raceHints[id].textContent = relayHintText(id);
+    }
 
     text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
 
@@ -151,7 +159,8 @@
       const isl = island({ x: ix, top, w: ISLAND_W, cls: (ROOM_THEMES[p.slug] || {}).island || '' });
       // bobbing: the island (and its door) drifts a few px up and down on its own period and phase;
       // the painting above it stays perfectly still
-      L.bobs.push({ isl, door: d, amp: 4.5 + rnd(i, 33) * 2.5, period: 2.6 + rnd(i, 34) * 1.6, phase: rnd(i, 35) * 6.28, dy: 0 });
+      L.bobs.push({ isl, door: d, amp: 4.5 + rnd(i, 33) * 2.5, period: 2.6 + rnd(i, 34) * 1.6, phase: rnd(i, 35) * 6.28, dy: 0,
+                    dx: 0, rx: 0, ry: 0, tx: 0, ty: 0 });   // r*: the island race's offset, gliding toward t*
     }
 
     const endX = START + n * GAP;
@@ -939,7 +948,7 @@
   // Space / Z / K always jump, so hopping off an island next to its door doesn't open the door.
   function pressUp() {
     if (busy) return;
-    if (!me.swing && !clinging() && L.near) go(L.near);
+    if (!me.swing && !clinging() && L.near && !racing()) go(L.near);   // mid-race, ↑ by a door just jumps
     else pressJump();
   }
   function pressJump() {
@@ -959,104 +968,162 @@
   }
   function pressDown() {
     if (me.swing) { letGo(false); return; }
-    // standing on "Max" in the hub: ↓ starts (or restarts) the relay race instead of dropping through
-    if (L.maxWord && me.ground && me.on && me.on.el === L.maxWord) { startRace(); return; }
+    // standing on "Max" or "Chow" in the hub: ↓ starts (or restarts) that word's race instead of dropping through
+    if (L.raceStarts && me.ground && me.on) {
+      const id = Object.keys(L.raceStarts).find(k => L.raceStarts[k] === me.on.el);
+      if (id) { startRace(id); return; }
+    }
     // dropping through a word or ledge: a quick squish down, then the body stretches as it falls
     if (me.on && !me.on.solid) { me.drop = 0.22; me.y += 2; me.ground = false; me.sx = 1.32; me.sy = 0.62; me.svx = me.svy = 0; }
   }
 
-  // ---------- the relay race ----------
-  // Stand on "Max" in the hub (it lights up under your feet) and press ↓: ten small pads appear in
-  // the sky and the clock starts the moment you leave "Max". Land on them in order (the next one is
-  // lit), out to the right along a low line, up, back to the left along a high one and down, then
-  // come back onto "Max" to stop the clock. The course is the same every run; the pads are small and
-  // the gaps uneven, so it takes clean jumps, and two climbs need the double jump. Miss one and you
-  // fall back onto the words and climb up again. No clock on screen while you race; today's best
-  // is kept in this browser and shown in a line above "Max".
-  // Each pad: [x offset of its left edge, y offset of its surface] from Max's walkable surface, width.
-  const RELAY_PADS = [
-    [248, -72, 44], [438, -120, 40], [638, -68, 40], [708, -214, 40],     // out to the right, then up
-    [508, -252, 38], [318, -204, 36], [138, -264, 36], [-62, -214, 36],   // back to the left, high
-    [208, -124, 36], [48, -114, 36]                                       // a long drop right, then home
-  ];
-  const RELAY_KEY = 'pf-relay-daily';
-  let race = null;   // { pads, next, max, t, started, finished }
+  // ---------- the races ----------
+  // Two races start from the name in the hub. Stand on a word (it lights up under your feet) and
+  // press ↓; the clock starts the moment you leave the word. ↓ on the word again restarts with the
+  // clock back at 0. Mid-race, paintings, doors and the "more soon." warp are off, so a stray jump
+  // can't pull you out of the race. The line above each word shows that race's recent and best time
+  // today (kept in this browser).
+  //   "Max":  the relay. Ten small pads appear in the sky at uneven distances (the next one is lit):
+  //           out right, up, back left high, down, then home onto "Max".
+  //   "Chow": the island run. Jump right off "Chow" onto the first floating rock island, then keep
+  //           running right across every island (the next one's grass is lit), on past the end of the
+  //           hub until the world wraps around, and land on "Max" to stop the clock. The final time
+  //           shows big in red in the middle of the screen.
+  // Relay pad: [x offset of its left edge, y offset of its surface] from Max's walkable surface, width.
+  const RACES = {
+    max: {
+      key: 'pf-relay-daily', goal: 'max',
+      pads: [
+        [248, -72, 44], [438, -120, 40], [638, -68, 40], [708, -214, 40],     // out to the right, then up
+        [508, -252, 38], [318, -204, 36], [138, -264, 36], [-62, -214, 36],   // back to the left, high
+        [208, -124, 36], [48, -114, 36]                                       // a long drop right, then home
+      ]
+    },
+    chow: {
+      key: 'pf-race-chow', goal: 'max', islands: true, bigFinish: true,
+      // where each island glides to for the race: [further right, up (-) / down (+)] from its usual
+      // spot. Gaps grow from 210 to 280 and the heights see-saw, so every hop is a running double
+      // jump up or a long drop. (Not much lower than home: the project text sits under the islands.)
+      shift: [[0, 0], [70, -140], [140, 20], [210, -130], [280, 10]]
+    }
+  };
+  // send the hub's islands to their race spots (or home), and fade the paintings and doors meanwhile
+  function islandRace(shift) {
+    L.bobs.forEach((b, i) => { const s = shift ? shift[i % shift.length] : [0, 0]; b.tx = s[0]; b.ty = s[1]; });
+    world.classList.toggle('island-race', !!shift);
+  }
+  let race = null;   // { id, checks, made, next, start, startEl, goal, goalEl, t, started, finished }
   const racing = () => !!(race && !race.finished);
   const fmtTime = (t) => t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2) + 's';
   const today = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD in local time
-  // Saved as { day, t: today's best, recent: the last finished run }; both start over each day.
-  function relayToday() {
+  // Saved per race as { day, t: today's best, recent: the last finished run }; both start over each day.
+  function raceToday(id) {
     try {
-      const d = JSON.parse(localStorage.getItem(RELAY_KEY));
+      const d = JSON.parse(localStorage.getItem(RACES[id].key));
       if (!d || d.day !== today() || typeof d.t !== 'number') return { best: null, recent: null };
       return { best: d.t, recent: typeof d.recent === 'number' ? d.recent : d.t };
     } catch (e) { return { best: null, recent: null }; }
   }
-  const dailyBest = () => relayToday().best;
-  function relayHintText() {   // the line above "Max", once there's a finished run today
-    const { best, recent } = relayToday();
+  function relayHintText(id) {   // the line above a word, once there's a finished run today
+    const { best, recent } = raceToday(id);
     return best != null ? `recent: ${fmtTime(recent)}  ·  your best: ${fmtTime(best)}` : '';
   }
-  function startRace() {
+  const finalEl = document.getElementById('race-final');
+  let finalTimer = 0;
+  function startRace(id) {
     endRace();
-    const max = platforms.find(p => p.el === L.maxWord);
-    if (!max) return;
-    const pads = RELAY_PADS.map(([dx, dy, w], i) => {
-      const el = mk('div', 'relay-pad', root);
-      Object.assign(el.style, { left: (max.x + dx) + 'px', top: (max.y + dy) + 'px', width: w + 'px', animationDelay: (i * 40) + 'ms' });
-      const plat = { el, x: max.x + dx, y: max.y + dy, w, h: 12, solid: false };
-      platforms.push(plat);
-      return plat;
-    });
-    pads[0].el.classList.add('next');
-    race = { pads, next: 0, max, t: 0, started: false, finished: false };
-    L.maxWord.classList.add('relay-start');
+    const R = RACES[id];
+    const startEl = L.raceStarts[id], goalEl = L.raceStarts[R.goal];
+    const start = platforms.find(p => p.el === startEl), goal = platforms.find(p => p.el === goalEl);
+    if (!start || !goal) return;
+    let checks, made = false;
+    if (R.islands) {
+      checks = L.bobs.map(b => b.plat).filter(Boolean);   // the hub's islands, left to right
+    } else {
+      made = true;
+      checks = R.pads.map(([dx, dy, w], i) => {
+        const el = mk('div', 'relay-pad', root);
+        Object.assign(el.style, { left: (start.x + dx) + 'px', top: (start.y + dy) + 'px', width: w + 'px', animationDelay: (i * 40) + 'ms' });
+        const plat = { el, x: start.x + dx, y: start.y + dy, w, h: 12, solid: false };
+        platforms.push(plat);
+        return plat;
+      });
+    }
+    if (!checks.length) return;
+    checks[0].el.classList.add('next');
+    race = { id, checks, made, next: 0, start, startEl, goal, goalEl, t: 0, started: false, finished: false };
+    startEl.classList.add('relay-start');
+    if (R.shift) islandRace(R.shift);
+    hideFinal();
+  }
+  function clearChecks(r) {
+    if (r.made) {
+      platforms = platforms.filter(p => !r.checks.includes(p));
+      r.checks.forEach(p => p.el.remove());
+    } else r.checks.forEach(p => p.el.classList.remove('next', 'done'));
+    r.checks = [];
   }
   function endRace() {
     if (race) {
-      platforms = platforms.filter(p => !race.pads.includes(p));
-      race.pads.forEach(p => p.el.remove());
+      clearChecks(race);
+      race.startEl.classList.remove('relay-start');
+      race.goalEl.classList.remove('relay-goal');
+      if (RACES[race.id].shift && L && L.bobs) islandRace(null);
     }
     race = null;
-    if (L && L.maxWord) L.maxWord.classList.remove('relay-start', 'relay-goal');
   }
   function raceStep(dt) {
     const r = race;
     if (r.finished) return;
     if (!r.started) {
-      if (me.on === r.max) return;          // the clock waits until you leave Max
+      if (me.on === r.start) return;          // the clock waits until you leave the word
       r.started = true;
     }
     r.t += dt;
-    if (r.next < r.pads.length) {
-      if (me.on === r.pads[r.next]) {
-        r.pads[r.next].el.classList.replace('next', 'done');
+    if (r.next < r.checks.length) {
+      if (me.on === r.checks[r.next]) {
+        r.checks[r.next].el.classList.replace('next', 'done');
         r.next++;
-        if (r.next < r.pads.length) r.pads[r.next].el.classList.add('next');
-        else L.maxWord.classList.replace('relay-start', 'relay-goal');   // all ten: now head home to Max
+        if (r.next < r.checks.length) r.checks[r.next].el.classList.add('next');
+        else { r.startEl.classList.remove('relay-start'); r.goalEl.classList.add('relay-goal'); }   // all done: head for the goal
       }
-    } else if (me.on === r.max) finishRace();
+    } else if (me.on === r.goal) finishRace();
   }
   function finishRace() {
     const r = race;
     r.finished = true;
-    L.maxWord.classList.remove('relay-goal');
-    const t = Math.round(r.t * 100) / 100, best = dailyBest();
-    try { localStorage.setItem(RELAY_KEY, JSON.stringify({ day: today(), t: best == null ? t : Math.min(best, t), recent: t })); } catch (e) {}
-    L.relayHint.textContent = relayHintText();
-    // the pads fade away
-    r.pads.forEach((p, i) => setTimeout(() => p.el.classList.add('gone'), 300 + i * 40));
-    setTimeout(() => {
-      if (race !== r) return;
-      platforms = platforms.filter(p => !r.pads.includes(p));
-      r.pads.forEach(p => p.el.remove());
-      r.pads = [];
-    }, 1200);
+    r.goalEl.classList.remove('relay-goal');
+    const t = Math.round(r.t * 100) / 100, best = raceToday(r.id).best;
+    try { localStorage.setItem(RACES[r.id].key, JSON.stringify({ day: today(), t: best == null ? t : Math.min(best, t), recent: t })); } catch (e) {}
+    L.raceHints[r.id].textContent = relayHintText(r.id);
+    if (RACES[r.id].bigFinish) showFinal(t);
+    if (RACES[r.id].shift) islandRace(null);   // the islands glide home
+    // relay pads fade away; island highlights clear
+    if (r.made) {
+      const mine = r.checks;
+      mine.forEach((p, i) => setTimeout(() => p.el.classList.add('gone'), 300 + i * 40));
+      setTimeout(() => { if (race === r) clearChecks(r); }, 1200);
+    } else clearChecks(r);
+  }
+  // the island run's final time: big, red, in the middle of the screen, then it fades
+  function showFinal(t) {
+    clearTimeout(finalTimer);
+    finalEl.textContent = fmtTime(t);
+    finalEl.hidden = false;
+    finalEl.classList.remove('on'); void finalEl.offsetWidth; finalEl.classList.add('on');
+    finalTimer = setTimeout(hideFinal, 4000);
+  }
+  function hideFinal() {
+    clearTimeout(finalTimer);
+    finalEl.classList.remove('on');
+    finalTimer = setTimeout(() => { finalEl.hidden = true; }, 400);
   }
 
   // ---------- bobbing islands ----------
   // Hub islands float gently up and down, each on its own rhythm, carrying their door (and the
   // ninja, if he's standing on one). The paintings never move. The collision boxes move with them.
+  // During the island race each island also glides to a race spot (higher or lower, further apart)
+  // and glides home again when the race ends.
   let bobT = 0;
   function linkBobs() {
     for (const b of L.bobs) {
@@ -1067,15 +1134,18 @@
   }
   function bobStep(dt) {
     bobT += dt;
+    const glide = 1 - Math.exp(-dt * 3.2);
     for (const b of L.bobs) {
-      const dy = b.amp * Math.sin(2 * Math.PI * bobT / b.period + b.phase), delta = dy - b.dy;
-      if (Math.abs(delta) < 0.01) continue;
-      b.dy = dy;
-      if (b.plat) b.plat.y += delta;
-      if (b.doorObj) b.doorObj.floor += delta;
-      if (me.on && me.on === b.plat) me.y += delta;   // ride along
-      b.isl.style.marginTop = dy + 'px';
-      b.door.style.marginBottom = (-dy) + 'px';
+      b.rx += (b.tx - b.rx) * glide; b.ry += (b.ty - b.ry) * glide;
+      const dy = b.amp * Math.sin(2 * Math.PI * bobT / b.period + b.phase) + b.ry, delta = dy - b.dy;
+      const dx = b.rx, deltaX = dx - b.dx;
+      if (Math.abs(delta) < 0.01 && Math.abs(deltaX) < 0.01) continue;
+      b.dy = dy; b.dx = dx;
+      if (b.plat) { b.plat.y += delta; b.plat.x += deltaX; }
+      if (b.doorObj) { b.doorObj.floor += delta; b.doorObj.x += deltaX; }
+      if (me.on && me.on === b.plat) { me.y += delta; me.x += deltaX; }   // ride along
+      b.isl.style.marginTop = dy + 'px'; b.isl.style.marginLeft = dx + 'px';
+      b.door.style.marginBottom = (-dy) + 'px'; b.door.style.marginLeft = dx + 'px';
     }
   }
 
@@ -1325,7 +1395,7 @@
     else me.cling -= dt;
 
     tryGrab();
-    if (!busy && warpTouched()) { startWarpIn(); return; }
+    if (!busy && !racing() && warpTouched()) { startWarpIn(); return; }   // mid-race you run straight past it
 
     // jumping into a painting pulls you in (only while rising, so dropping past one while
     // hopping between islands doesn't send you into its game by accident)
@@ -1383,7 +1453,7 @@
     // goes in instead of the double jump). The door is 118px tall, standing on its floor.
     const cx = me.x + me.w / 2;
     const feet = me.y + me.h;
-    const near = !busy && !me.swing ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4 && feet > d.floor - 118 && feet < d.floor + 4) || null : null;
+    const near = !busy && !me.swing && !racing() ? L.doors.find(d => cx > d.x + 4 && cx < d.x + d.w - 4 && feet > d.floor - 118 && feet < d.floor + 4) || null : null;
     if (near !== L.near) {
       if (L.near) L.near.el.classList.remove('near');
       if (near) near.el.classList.add('near');
