@@ -197,6 +197,9 @@
     // notes on the floor, from the start: where to go, and how to reach me
     L.notes = [{ x: 40, text: 'keep walking  →' }];
     if (S.linkedin) L.notes.push({ x: 300, text: 'linkedin  ↗', href: S.linkedin });
+    if (S.resume) L.notes.push({ x: 520, text: 'Resume  ↓', href: S.resume, download: 'Maxwell_Chow_Resume.pdf' });
+    if (S.email) L.notes.push({ x: 730, text: S.email, copy: S.email });
+    L.notes.push({ x: 1080, text: secretsText(), id: 'secrets' });
 
     for (const [el, info] of L.art) if (info.slug === lastSlug) return el.offsetLeft + el.offsetWidth / 2 - me.w / 2;
     return 80;
@@ -591,6 +594,7 @@
       // caught? leap over your head and run the other way
       if (Math.abs(dx) < 30 && Math.abs(dy) < 40 && m.cd <= 0) {
         m.dodge = 0.55; m.cd = 0.8; m.face = -dir; monkeyJump(m, -dir, 1.15); dir = -dir;
+        secret('monkey');   // you caught up with the monkey
       } else if (m.ground && m.cd <= 0) {
         // a screenshot ahead within a jump? leap at its side and climb it
         const wall = solids.find(s => {
@@ -844,9 +848,16 @@
     g.style.left = '0'; g.style.width = L.width + 'px';
     if (L.notes) {   // the hub: a few notes once, from the left (some are links)
       for (const nt of L.notes) {
-        const s = mk(nt.href ? 'a' : 'span', nt.href ? 'note-link' : '', g);
+        const link = nt.href || nt.copy;
+        const s = mk(link ? 'a' : 'span', link ? 'note-link' : '', g);
         s.style.left = nt.x + 'px'; s.textContent = nt.text;
-        if (nt.href) { s.href = nt.href; s.target = '_blank'; s.rel = 'noopener'; }
+        if (nt.href) {
+          s.href = nt.href;
+          if (nt.download) s.download = nt.download;     // Resume: download the PDF
+          else { s.target = '_blank'; s.rel = 'noopener'; }
+        }
+        if (nt.copy) copyNote(s, nt.copy);               // email: click to copy the address
+        if (nt.id) s.dataset.note = nt.id;
       }
     } else {
       for (let x = 0; x < L.width - 600; x += 1400) {
@@ -957,6 +968,7 @@
   const aimAngle = () => P.aimMax / 2 * (1 - Math.cos(2 * Math.PI * me.aimT / P.sweep));
 
   function wallJump() {
+    secret('wall-jump');
     const a = aimAngle() * Math.PI / 180;
     me.vx = -me.wall * P.wj * Math.cos(a);
     me.vy = -P.wj * Math.sin(a);
@@ -1133,6 +1145,7 @@
     try { localStorage.setItem(RACES[r.id].key, JSON.stringify({ day: today(), t: best == null ? t : Math.min(best, t), recent: t })); } catch (e) {}
     L.raceHints[r.id].textContent = relayHintText(r.id);
     if (RACES[r.id].bigFinish) showFinal(t);
+    secret(r.id === 'max' ? 'relay' : 'island-run');
     if (RACES[r.id].shift) islandRace(null);   // the islands glide home
     // relay pads fade away; island highlights clear
     if (r.made) {
@@ -1247,6 +1260,7 @@
         const dirn = Math.abs(me.vx) > 30 ? Math.sign(me.vx) : (Math.sign(along) || me.face);
         const om = dirn * Math.hypot(me.vx, me.vy) * SW.keep / len;
         me.swing = { v, len, th, om };
+        secret('vine');
         v.held = clamp(Math.round(len / v.seg), 1, v.n);   // the rope point the hands hold
         me.airJumps = P.airJumps; me.cling = 0; me.wall = 0; me.lock = 0;
         return;
@@ -1664,9 +1678,12 @@
   document.getElementById('list-btn').addEventListener('click', e => { e.currentTarget.blur(); toggleList(true); });
   document.getElementById('list-close').addEventListener('click', () => toggleList(false));
   document.getElementById('list-name').textContent = S.name;
-  if (S.linkedin) {   // contact link under the name
-    const a = mk('a', 'list-contact', null); a.href = S.linkedin; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'LinkedIn ↗';
-    document.getElementById('list-name').after(a);
+  {   // contact links under the name: LinkedIn, Resume (downloads), email (copies)
+    const row = mk('div', 'list-contacts', null);
+    if (S.linkedin) { const a = mk('a', 'list-contact', row); a.href = S.linkedin; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'LinkedIn ↗'; }
+    if (S.resume) { const a = mk('a', 'list-contact', row); a.href = S.resume; a.download = 'Maxwell_Chow_Resume.pdf'; a.textContent = 'Resume ↓'; }
+    if (S.email) { const a = mk('a', 'list-contact', row); a.textContent = S.email; copyNote(a, S.email); }
+    document.getElementById('list-name').after(row);
   }
   const ul = document.getElementById('list-items');
   S.projects.forEach(p => {
@@ -1724,6 +1741,7 @@
   const warpSpin = () => warpIn ? 900 * ease(Math.min(1, warpIn.t / 0.7))
     : warpOut ? -900 * (1 - ease(Math.min(1, warpOut.t / 0.85))) : 0;
   function startWarpIn() {
+    secret('warp');
     busy = true;
     const w = L.warp;
     w.vortex.classList.add('active');
@@ -1852,6 +1870,7 @@
         // threaded the gold ring? speed burst, points, and the combo climbs; missing it resets the combo
         if (!G.crash && Math.hypot(G.x - w.gx, G.y - w.gy) < w.gapR - FG.ninjaR * 0.3) {
           G.combo = Math.min(FG.comboMax, G.combo + 1);
+          if (G.combo === FG.comboMax) secret('combo');
           const pts = FG.ringBonus * G.combo;
           G.bonus += pts; G.ringsHit++;
           G.boost = Math.min(FG.boostMax, G.boost + FG.ringBoost);
@@ -2013,6 +2032,7 @@
     po.t += dt;
     if (!po.launched && po.t > 0.55) {             // out you go
       po.launched = true;
+      if (L1.name === 'supernova') secret('supernova');
       me.el.style.opacity = 1;
       me.vy = L1.vy; me.vx = L1.vx * po.dir; me.face = po.dir || 1;
       me.ground = false; me.on = null; me.lock = 0.35; me.wj = true;
@@ -2032,6 +2052,38 @@
     }
   }
   const portalSpin = () => portalOut && portalOut.spin ? portalOut.spin.turns * 360 * ease(Math.min(1, portalOut.spin.t / portalOut.spin.dur)) : 0;
+
+  // ---------- secrets ----------
+  // Hidden things you can find (a race won, the warp, swinging on a vine, a wall jump, catching the
+  // monkey, a full ring combo, a supernova launch). The floor only ever says how many you've found,
+  // never how many there are. Kept in this browser.
+  const SECRET_KEY = 'pf-secrets';
+  function secretsFound() { try { return JSON.parse(localStorage.getItem(SECRET_KEY)) || []; } catch (e) { return []; } }
+  function secretsText() { return 'secrets found  ' + secretsFound().length; }
+  let secretToast = null;
+  function secret(id) {
+    const got = secretsFound();
+    if (got.includes(id)) return;
+    got.push(id);
+    try { localStorage.setItem(SECRET_KEY, JSON.stringify(got)); } catch (e) {}
+    world.querySelectorAll('[data-note="secrets"]').forEach(e => { e.textContent = secretsText(); e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); });
+    if (!secretToast) { secretToast = mk('div', '', document.body); secretToast.id = 'secret-toast'; }
+    secretToast.textContent = 'secret found';
+    secretToast.classList.remove('on'); void secretToast.offsetWidth; secretToast.classList.add('on');
+  }
+  // click to copy an address; says "copied" for a moment (falls back to opening the mail app)
+  function copyNote(el, text) {
+    el.href = 'mailto:' + text;
+    el.addEventListener('click', e => {
+      if (!navigator.clipboard) return;   // no clipboard: let mailto open the mail app
+      e.preventDefault();
+      navigator.clipboard.writeText(text).then(() => {
+        const was = el.textContent;
+        el.textContent = 'copied!'; el.classList.add('copied');
+        setTimeout(() => { el.textContent = was; el.classList.remove('copied'); }, 1200);
+      }, () => { location.href = 'mailto:' + text; });
+    });
+  }
 
   // ---------- test hook ----------
   // Only with ?debug in the URL: lets an automated test hold keys and step the physics a fixed
