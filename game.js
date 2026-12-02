@@ -1308,15 +1308,47 @@
   addEventListener('keyup', e => { keys[e.code] = false; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
-  document.querySelectorAll('#touch button').forEach(b => {
-    const k = b.dataset.k;
-    b.addEventListener('pointerdown', e => {
-      e.preventDefault(); b.setPointerCapture(e.pointerId); touch[k] = true; b.classList.add('on');
+  // On-screen buttons. Every finger is tracked on its own (so you can run and jump at once), and a
+  // finger can slide from one button to the other on the same pad without lifting (◀ to ▶ turns
+  // you round; sliding onto ▲ jumps). Sliding into the gap between buttons keeps the last one held.
+  const touchBtn = {}, touchCount = {}, fingerKey = new Map();   // fingerKey: pointerId → the key it holds
+  document.querySelectorAll('#touch button').forEach(b => { touchBtn[b.dataset.k] = b; touchCount[b.dataset.k] = 0; });
+  function touchPress(k) {
+    if (touchCount[k]++ === 0) {
+      touch[k] = true; touchBtn[k].classList.add('on');
       if (k === 'j') pressUp();
       if (k === 'd') pressDown();
+    }
+  }
+  function touchRelease(k) {
+    if (touchCount[k] > 0 && --touchCount[k] === 0) { touch[k] = false; touchBtn[k].classList.remove('on'); }
+  }
+  document.querySelectorAll('#touch .pad').forEach(pad => {
+    const btnAt = (e) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const b = el && el.closest && el.closest('#touch button[data-k]');
+      return b && pad.contains(b) ? b.dataset.k : null;
+    };
+    pad.addEventListener('pointerdown', e => {
+      const b = e.target.closest && e.target.closest('button[data-k]');
+      if (!b) return;
+      e.preventDefault();
+      try { pad.setPointerCapture(e.pointerId); } catch (err) {}   // keep getting this finger's moves
+      fingerKey.set(e.pointerId, b.dataset.k);
+      touchPress(b.dataset.k);
     });
-    const up = () => { touch[k] = false; b.classList.remove('on'); };
-    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+    pad.addEventListener('pointermove', e => {
+      const was = fingerKey.get(e.pointerId);
+      if (!was) return;
+      const now = btnAt(e);
+      if (now && now !== was) { fingerKey.set(e.pointerId, now); touchPress(now); touchRelease(was); }
+    });
+    const lift = e => {
+      const k = fingerKey.get(e.pointerId);
+      if (k) { fingerKey.delete(e.pointerId); touchRelease(k); }
+    };
+    pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift);
+    pad.addEventListener('lostpointercapture', lift);
   });
 
   const held = (list) => list.some(k => keys[k]);
