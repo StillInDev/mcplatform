@@ -14,8 +14,8 @@ Put screenshots in an `images/` folder next to `index.html`. A 16:9 or 16:10 ima
 
 ## Controls
 ← → / A D to move · Space / W / ↑ to jump (press again in mid-air to double jump) · ↓ to drop through a platform · ↑ or E at a door to go in.
-Each project in the hub is a painting. Touch one from any side and you dive in: the camera zooms, you hop over the frame and drop into the canvas, then fall for 5 seconds down a shaft (seen from above). Steer ← → onto **PLAY** (opens the live build) or **INFO** (the project's room).
-In project rooms, the screenshots are solid: jump against one and hold toward it to cling; an aim line sweeps across a 0–60° wedge, and pressing ↑ (or jump) while still holding toward the wall launches you along it. Steeper means higher.
+Each project in the hub is a painting. Touch one from any side and you dive in: the camera zooms, you hop over the frame and drop into the canvas, then fall for 3 seconds down a shaft (seen from above). Steer ← → onto **PLAY** (opens the live build) or **INFO** (the project's room).
+In project rooms, the screenshots are solid: jump against one and hold toward it to cling; an aim line sweeps across a 0–60° wedge, and pressing ↑ (or jump) while still holding toward the wall launches you along it. Steeper means higher. Touching a wall also refills your double jump, so you can launch off and jump once more in mid-air.
 On phones, on-screen buttons appear. The **list view** button shows a plain list of links for anyone who doesn't want to play.
 
 ## Preview locally
