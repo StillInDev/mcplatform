@@ -489,7 +489,8 @@
     });
     L.width = Math.max(end + 260, 2400);   // load() never makes a level narrower than 2400; scenery must reach the end
     if (theme.floor) theme.floor(L.width);
-    L.label = `${p.title}  ·  ${p.url ? 'jump into the painting to ' + (p.verb || 'visit') : 'back door is on the left'}`;
+    L.label = `${p.title}  ·  ${p.url ? 'jump into the painting to ' + (p.verb || 'visit') : 'back door is on the left'}`
+      + (TECH[p.slug] ? '  ·  put on the cap for the tech version' : '');
     // narrow screen: start where the camera frames the painting, its PLAY and the door from the left edge
     if (narrow) return Math.min(spawnX, 20 + (innerWidth / scale) * CAM_LEAD - me.w / 2 - CAM_LOOK);
     return spawnX;
@@ -919,7 +920,13 @@
       + '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div><div class="cap">' + capSVG() + '</div>';
     me.feet = me.el.querySelectorAll('.foot'); me.tail = me.el.querySelector('.tail'); me.runPh = 0;
     me.el.classList.toggle('capped', tech);
-    Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false, plunge: null, plungeRefilled: false, pa: 0, roll: null, flop: null, tumble: null });
+    Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false, plunge: null, plungeRefilled: false, pa: 0, roll: null, flop: null, tumble: null, shakes: [], shakeLast: 0 });
+    if (swapIn) {   // swapped in place (cap on / off): he stays put and the new room drops in around him
+      Object.assign(me, { x: clamp(swapIn.x, 0, L.width - me.w), y: Math.min(swapIn.y, GROUND - me.h), face: swapIn.face, ground: false });
+      swapIn = null;
+      L.capReady = performance.now() + 1500;
+      dropIn();
+    }
 
     // aim wedge shown while clinging: 0° (flat) to 60° (steep), narrow end at the ninja
     const R = 92, t = P.aimMax * Math.PI / 180;
@@ -1614,6 +1621,16 @@
       me.face = sd;
     }
     me.lastSd = sd;
+    // shaking left-right-left-right in the technical room throws the cap off
+    if (dir && dir !== me.shakeLast && !busy && isTech()) {
+      if (me.shakeLast) {
+        const now = performance.now();
+        me.shakes = (me.shakes || []).filter(s => now - s < 1100);
+        me.shakes.push(now);
+        if (me.shakes.length >= 5) { me.shakes = []; startCapOff(); }
+      }
+      me.shakeLast = dir;
+    }
 
     bobStep(dt);
     me.vineCd -= dt;
@@ -2770,6 +2787,7 @@
   }
   function capTouched() {
     const c = L.cap;
+    if (performance.now() < (L.capReady || 0)) return false;   // just shaken off: don't snap it straight back on
     return c && c.w && me.x + me.w > c.x + 6 && me.x < c.x + c.w - 6 && me.y + me.h > c.y && me.y < c.y + c.h;
   }
   let capOn = null;
@@ -2784,8 +2802,47 @@
     el.classList.add('flying');
     el.style.transform = `translate(${dx}px, ${dy}px) scale(.55)`;
     setTimeout(() => { el.style.visibility = 'hidden'; me.el.classList.add('capped'); squishJump(0.5); }, 450);
-    setTimeout(() => fade.classList.remove('off'), 650);
-    setTimeout(() => { capOn = null; location.hash = '#/p/' + c.slug + '/tech'; }, 1000);
+    setTimeout(() => { capOn = null; swapRoom('#/p/' + c.slug + '/tech'); }, 600);
+  }
+
+  // Shake ← → ← → in the technical room (five quick turns) and the cap flies off: you're back in
+  // the project's info room.
+  function startCapOff() {
+    const p = currentProject();
+    if (!p || busy) return;
+    secret('cap-off');
+    me.el.classList.remove('capped');
+    const c = mk('div', 'cap-flyoff', world);   // the loose cap, tumbling away behind him
+    c.innerHTML = capSVG();
+    c.style.left = (me.x + me.w / 2 - 24) + 'px'; c.style.top = (me.y - 22) + 'px';
+    c.style.setProperty('--dx', (-me.face * rand(160, 260)).toFixed(0) + 'px');
+    c.style.setProperty('--r', (-me.face * rand(500, 800)).toFixed(0) + 'deg');
+    setTimeout(() => c.remove(), 1400);
+    squishJump(0.6);
+    swapRoom('#/p/' + p.slug);
+  }
+
+  // Switching between a project's info room and its technical room happens in place: everything in
+  // the room falls off the bottom of the screen, the other room's things drop in from the top, and
+  // the ninja stays right where he is (no fade, no new scene).
+  let swapIn = null;
+  function swapRoom(hash) {
+    busy = true;
+    world.querySelectorAll('.layer > :not(.ground), .walker, .monkey').forEach(e => {
+      e.style.setProperty('--d', rand(0, 220).toFixed(0) + 'ms');
+      e.style.setProperty('--fx', rand(-90, 90).toFixed(0) + 'px');
+      e.style.setProperty('--fr', rand(-45, 45).toFixed(0) + 'deg');
+      e.classList.add('fall-off');
+    });
+    setTimeout(() => { swapIn = { x: me.x, y: me.y, face: me.face }; location.hash = hash; }, 700);
+  }
+  function dropIn() {
+    world.querySelectorAll('.layer > :not(.ground)').forEach(e => {
+      e.style.setProperty('--d', rand(0, 320).toFixed(0) + 'ms');
+      e.style.setProperty('--fr', rand(-20, 20).toFixed(0) + 'deg');
+      e.classList.add('drop-in');
+    });
+    setTimeout(() => world.querySelectorAll('.drop-in').forEach(e => e.classList.remove('drop-in')), 1200);
   }
 
   // the technical room
@@ -2832,7 +2889,7 @@
       nx = right(blk) + 140;
     });
     L.width = Math.max(nx + 200, 2400);
-    L.label = `${p.title}  ·  under the hood  ·  the door on the left goes back`;
+    L.label = `${p.title}  ·  under the hood  ·  shake ← → ← → to lose the cap  ·  the door on the left goes back`;
     return spawnX;
   }
 
