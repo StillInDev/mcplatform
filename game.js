@@ -967,7 +967,14 @@
   function outOfDoor(slug) {
     const d = L.doors.find(d => d.slug === slug);
     if (!d) return;
-    Object.assign(me, { x: d.x + d.w / 2 - me.w / 2, y: d.floor - me.h - 1, vx: 0, vy: 0, ground: false, on: null, face: 1 });
+    // Snap the islands to where their bob has them right now first: a freshly built island sits at its
+    // rest height and would jump up to 7px on the next frame, straight past your feet, and you'd drop
+    // through. Then stand on the island itself, so you ride its bob from the first frame.
+    bobStep(0);
+    const b = L.bobs.find(b => b.doorObj === d);
+    const plat = b && b.plat;
+    Object.assign(me, { x: d.x + d.w / 2 - me.w / 2, y: (plat ? plat.y : d.floor) - me.h, vx: 0, vy: 0,
+                        ground: !!plat, on: plat || null, face: 1 });
     dust(me.x + me.w / 2, d.floor, 7);
     cam = camTarget();
   }
