@@ -350,18 +350,8 @@
   const wakeAudio = () => { SND.wake(); removeEventListener('pointerdown', wakeAudio, true); removeEventListener('keydown', wakeAudio, true); };
   addEventListener('pointerdown', wakeAudio, true); addEventListener('keydown', wakeAudio, true);
 
-  // screen shake: a short jolt of the whole view on hard landings and impacts (off in the attic → none)
-  let shakeAmp = 0, shakeEnd = 0, shakeLen = 1;
-  function shake(px, sec) {
-    if (!SET.shake) return;
-    shakeAmp = Math.max(px, performance.now() < shakeEnd ? shakeAmp : 0); shakeLen = sec * 1000; shakeEnd = performance.now() + shakeLen;
-  }
-  function shakeOff() {
-    const left = shakeEnd - performance.now();
-    if (left <= 0 || !SET.shake) return [0, 0];
-    const a = shakeAmp * left / shakeLen;
-    return [(Math.random() * 2 - 1) * a, (Math.random() * 2 - 1) * a];
-  }
+  // No screen shake out in the world (landings, dives and rolls keep the view steady). The only shake
+  // is inside the warp tunnel, and the attic's "screen shake" switch turns that off.
 
   const rnd = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return s - Math.floor(s); };   // steady per-index noise
 
@@ -379,7 +369,6 @@
   // spring bounces you back up with a jiggle.
   function squishLand(k) {
     SND.fx('land', k);
-    if (k >= 0.8) shake(3 + 4 * (k - 0.8) * 5, 0.18);
     me.sx = 1 + 0.5 * k; me.sy = 1 - 0.42 * k;
     me.svx = 0; me.svy = 0;
     me.landHold = 0.07 * k; me.landX = me.sx; me.landY = me.sy;
@@ -2483,8 +2472,7 @@
       world.style.transform = `translate(${tx}px, ${ty}px) scale(${vs})`;
     } else {
       cam += (camTarget() - cam) * Math.min(1, dt * 6);
-      const [shx, shy] = shakeOff();
-      world.style.transform = `translate(${-cam * scale + shx}px, ${offY + shy}px) scale(${scale})`;
+      world.style.transform = `translate(${-cam * scale}px, ${offY}px) scale(${scale})`;
     }
 
     requestAnimationFrame(frame);
