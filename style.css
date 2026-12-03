@@ -340,6 +340,19 @@ html, body {
 .bc.dim { filter: brightness(.7) saturate(.7); }
 .bc.gone { transform: translate(-90px, 70px) rotate(-25deg) !important; opacity: 0; }
 
+/* sprinting: speed streaks trail behind (the player element is flipped to face its way) */
+#player.sprint::before {
+  content: ""; position: absolute; right: 100%; top: 8px; width: 22px; height: 18px; margin-right: 3px;
+  background: repeating-linear-gradient(to bottom, var(--ink) 0 2px, transparent 2px 7px);
+  opacity: .35; border-radius: 2px; pointer-events: none;
+}
+/* teleport: a ring flashes out from where the character pops in */
+#player.teleport::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px;
+  border: 3px solid var(--accent); border-radius: 50%; pointer-events: none;
+  animation: tp-ring .45s ease-out forwards;
+}
+@keyframes tp-ring { from { transform: scale(.3); opacity: 1; } to { transform: scale(6); opacity: 0; } }
 #player.entering { transition: opacity .3s; opacity: 0; }
 
 .dust {
@@ -359,7 +372,15 @@ html, body {
   pointer-events: none;
   z-index: 10;
 }
-#hud-title span { color: var(--accent); }
+/* the top-left title: two clickable words that teleport the character */
+#hud .hud-jump {
+  pointer-events: auto; font: inherit; color: inherit; background: none; border: 0; padding: 2px 0;
+  box-shadow: none; cursor: pointer; text-decoration: underline 2px transparent; text-underline-offset: 4px;
+  transition: text-decoration-color .15s;
+}
+#hud .hud-jump.here { color: var(--accent); }
+#hud .hud-jump:hover, #hud .hud-jump:focus-visible { background: none; color: inherit; text-decoration-color: currentColor; outline: none; }
+#hud .hud-jump.here:hover, #hud .hud-jump.here:focus-visible { color: var(--accent); }
 #hud button, #list-close {
   pointer-events: auto;
   font: inherit;

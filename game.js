@@ -11,7 +11,9 @@
               aimMax: 60,       // widest aim angle (degrees above horizontal)
               grace: 0.14,      // keep clinging this long after letting go, so you can switch arrows
               airJumps: 1,      // extra jumps in mid-air (1 = double jump)
-              airJump: 0.85 };  // mid-air jump strength, as a share of the ground jump
+              airJump: 0.85,    // mid-air jump strength, as a share of the ground jump
+              sprint: 1.4,      // double-tap a direction on the ground: top speed x this while you hold it
+              tapGap: 0.28 };   // seconds between the two taps
 
   const world = document.getElementById('world');
   const below = document.getElementById('below');
@@ -26,7 +28,8 @@
   try { lastSlug = sessionStorage.getItem('lastSlug'); } catch (e) {}
   const me = { x: 60, y: 0, w: 26, h: 34, vx: 0, vy: 0, ground: false, coyote: 0, buffer: 0, face: 1, drop: 0, on: null, sx: 1, sy: 1, el: null,
                wall: 0, cling: 0, aimT: 0, lock: 0, wj: false,     // wall: +1 wall on the right, -1 on the left
-               airJumps: 1 };                                      // double jump: refilled on landing and on a wall
+               airJumps: 1,                                        // double jump: refilled on landing and on a wall
+               sprint: 0 };                                        // sprinting: the direction (±1), or 0
   let solids = [];   // room screenshots: solid boxes you can stand on and cling to
   let holes = [];    // hub paintings: touch one and you dive in
   let dive = null, leaving = false;   // leaving: a dive sent us to another page
@@ -81,6 +84,7 @@
     mk('div', 'label', d).textContent = o.label;
     mk('div', 'knob', d);
     mk('div', 'prompt', d).textContent = '↑';
+    d.dataset.door = L.doors.length;   // so a click on it (or on its looped copy) finds this door
     L.doors.push({ x: o.x, w: 76, floor, el: d, go: o.go, slug: o.slug });
     return d;
   }
@@ -150,7 +154,9 @@
       L.raceHints[id].textContent = relayHintText(id);
     }
 
-    text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
+    const projectsSign = text({ x: 740, y: 700, size: 34, cls: 'accent', text: 'projects →' });
+    // where the top-left title's two parts teleport you: "Max Chow" → the name, "projects" → this sign
+    L.jumpTo = { name: L.maxWord, here: projectsSign.querySelector('.word') };
 
     // Every project gets the same slot: tags / name / a one-line description whose words climb like a
     // ladder, and above them a floating island (all the same width, all at the same height) holding the
@@ -211,6 +217,7 @@
   function painting(p, x, w, h, bottom = 740) {
     const art = pic({ x, y: bottom - h, w, h, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'painting' });
     art.style.setProperty('--c', p.color);
+    art.dataset.art = L.art.size;   // its index among the level's paintings (holes keep the same order)
     L.art.set(art, { slug: p.slug, go: p.url ? () => { window.location.href = p.url; } : () => { location.hash = '#/p/' + p.slug; } });
     const label = p.url ? 'jump in: ' + (p.verb || 'visit') : 'jump in: info';
     art._label = text({ x: x + w / 2 - 44, y: bottom === 740 ? 752 : bottom + 6, size: 13, cls: 'mono ghost', solid: false, text: label });
@@ -432,6 +439,7 @@
     // tags, then the project name, stacked above the description (whose last line sits near the floor)
     const desc = text({ x: tx, bottom: 762, w: 700, size: 27, lh: 2.3, cls: 'para', text: p.blurb });
     const title = text({ x: tx, y: 0, size: 110, cls: 'display', color: p.color, text: p.title });
+    L.jumpTo = { here: title.querySelector('.word') };   // the top-left title's project name teleports you onto it
     title.style.top = (desc.offsetTop - title.offsetHeight - 4) + 'px';
     text({ x: tx + 2, y: title.offsetTop - 26, size: 17, cls: 'mono', text: [p.year, ...(p.tags || [])].join(' · ') });
 
@@ -888,9 +896,15 @@
       <g class="needle"><line x1="0" y1="0" x2="${R + 8}" y2="0"/><circle cx="${R + 8}" cy="0" r="4"/></g></svg>`;
     aimLine = aimEl.querySelector('.needle');
 
+    // the top-left title: click either part to teleport the character there
     hudTitle.innerHTML = '';
-    hudTitle.append(S.name + ' / ');
-    const s = mk('span', '', hudTitle); s.textContent = p ? p.title.toLowerCase() : 'projects';
+    const tpName = mk('button', 'hud-jump', hudTitle); tpName.type = 'button'; tpName.textContent = S.name;
+    tpName.title = 'teleport to ' + S.name;
+    hudTitle.append(' / ');
+    const s = mk('button', 'hud-jump here', hudTitle); s.type = 'button'; s.textContent = p ? p.title.toLowerCase() : 'projects';
+    s.title = 'teleport to ' + s.textContent;
+    tpName.addEventListener('click', e => { e.currentTarget.blur(); jumpTo('name'); });
+    s.addEventListener('click', e => { e.currentTarget.blur(); jumpTo('here'); });
     document.title = p ? `${p.title} · ${S.name}` : `${S.name} · projects`;
 
     collect();
@@ -912,6 +926,28 @@
     }
     cam = camTarget();
     requestAnimationFrame(() => fade.classList.add('off'));
+    if (pendingJump) { const j = pendingJump; pendingJump = null; jumpTo(j); }   // "Max Chow" clicked in a room
+  }
+
+  // Teleport: the character vanishes in a puff and pops in standing on the target word, and the camera
+  // snaps over. "Max Chow" from a project room goes back to the hub first, then lands you on "Max".
+  // Teleporting ends any race you're in (no shortcuts).
+  let pendingJump = null;
+  function jumpTo(which) {
+    if (busy || paused || dive || emerge || warpIn || fallG) return;
+    if (which === 'name' && currentProject()) { pendingJump = 'name'; location.hash = '#/'; return; }
+    const el = L.jumpTo && L.jumpTo[which];
+    const plat = el && platforms.find(q => q.el === el);
+    if (!plat) return;
+    if (racing()) endRace();
+    dust(me.x + me.w / 2, me.y + me.h, 9);   // gone from here...
+    Object.assign(me, { x: plat.x + plat.w / 2 - me.w / 2, y: plat.y - me.h, vx: 0, vy: 0, ground: true, on: plat,
+                        swing: null, cling: 0, wall: 0, lock: 0, wj: false, sprint: 0, drop: 0, coyote: P.coyote, airJumps: P.airJumps });
+    me.sx = 0.4; me.sy = 1.6;
+    dust(me.x + me.w / 2, me.y + me.h, 9);   // ...and here
+    me.el.classList.remove('teleport'); void me.el.offsetWidth; me.el.classList.add('teleport');
+    clearTimeout(me.tpTimer); me.tpTimer = setTimeout(() => me.el.classList.remove('teleport'), 500);
+    cam = camTarget();
   }
 
   // Work out where every word/image sits in world coordinates.
@@ -1314,6 +1350,8 @@
     if (GAME_KEYS.includes(e.code)) e.preventDefault();
     keys[e.code] = true;
     if (e.repeat) return;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') tapDir(1);
+    else if (e.code === 'ArrowLeft' || e.code === 'KeyA') tapDir(-1);
     if (JUMP.includes(e.code)) pressJump();
     else if (UP.includes(e.code)) pressUp();
     else if (ENTER.includes(e.code) && L.near) go(L.near);
@@ -1330,6 +1368,8 @@
   function touchPress(k) {
     if (touchCount[k]++ === 0) {
       touch[k] = true; touchBtn[k].classList.add('on');
+      if (k === 'r') tapDir(1);
+      if (k === 'l') tapDir(-1);
       if (k === 'j') pressUp();
       if (k === 'd') pressDown();
     }
@@ -1365,11 +1405,77 @@
     pad.addEventListener('lostpointercapture', lift);
   });
 
+  // Swiping the screen (a finger, or dragging the mouse) moves the character. Drag left or right and
+  // he runs that way for as long as you hold; turn the drag around and he turns too. Flick quickly
+  // and he dashes a moment after you let go. Swipe up to jump (swipe up again in the same drag for
+  // the double jump, or to leap off a wall you're clinging to); swipe down to drop through. Running
+  // into a screenshot's side while swiping clings to it, just like holding an arrow key into it.
+  // A press that barely moves is a click (doors, paintings, screenshots), not a swipe.
+  const swipe = { id: null, dir: 0, moved: false, justMoved: false, flick: 0 };
+  const SWIPE = { start: 12, turn: 22, jump: 42, drop: 54, flickMs: 260, flickHold: 0.32 };
+  viewport.addEventListener('pointerdown', e => {
+    // a new press always starts a fresh swipe (so a release we never saw can't leave one stuck)
+    if (paused || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    Object.assign(swipe, { id: e.pointerId, x0: e.clientX, y0: e.clientY, ext: e.clientX, low: e.clientY, high: e.clientY, t0: performance.now(), dir: 0, moved: false, flick: 0 });
+  });
+  viewport.addEventListener('pointermove', e => {
+    if (e.pointerId !== swipe.id || paused) return;
+    const x = e.clientX, y = e.clientY;
+    if (!swipe.moved) {
+      if (Math.hypot(x - swipe.x0, y - swipe.y0) < SWIPE.start) return;
+      swipe.moved = true;
+      try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    // left / right: run toward the drag; a drag that comes back far enough turns you round
+    if (swipe.dir === 0) { if (Math.abs(x - swipe.x0) > SWIPE.start) { swipe.dir = Math.sign(x - swipe.x0); swipe.ext = x; tapDir(swipe.dir); } }
+    else if (swipe.dir > 0) { if (x > swipe.ext) swipe.ext = x; else if (x < swipe.ext - SWIPE.turn) { swipe.dir = -1; swipe.ext = x; } }
+    else { if (x < swipe.ext) swipe.ext = x; else if (x > swipe.ext + SWIPE.turn) { swipe.dir = 1; swipe.ext = x; } }
+    // up: jump (again for the double jump); down: drop through. Each needs a fresh stretch of drag,
+    // measured from the lowest (for a jump) or highest (for a drop) point since the last one.
+    if (y > swipe.low) swipe.low = y;
+    if (y < swipe.high) swipe.high = y;
+    if (y < swipe.low - SWIPE.jump) { pressJump(); swipe.low = swipe.high = y; }
+    else if (y > swipe.high + SWIPE.drop) { pressDown(); swipe.low = swipe.high = y; }
+  });
+  const endSwipe = e => {
+    if (e.pointerId !== swipe.id) return;
+    if (swipe.moved) {
+      // a quick flick keeps running a moment after you let go
+      if (swipe.dir && performance.now() - swipe.t0 < SWIPE.flickMs) swipe.flick = SWIPE.flickHold;
+      else swipe.dir = 0;
+      swipe.justMoved = true; setTimeout(() => { swipe.justMoved = false; }, 0);   // the click that follows isn't one
+    } else swipe.dir = 0;
+    swipe.id = null; swipe.moved = false;
+  };
+  // the release can land anywhere (over the top bar, the on-screen buttons, outside the window)
+  addEventListener('pointerup', endSwipe);
+  addEventListener('pointercancel', endSwipe);
+  addEventListener('blur', () => { swipe.id = null; swipe.dir = 0; swipe.moved = false; swipe.flick = 0; });
+  // how the swipe steers this frame (-1, 0, 1); a flick runs out on its own
+  function swipeDir(dt) {
+    if (swipe.id === null && swipe.flick > 0) { swipe.flick -= dt; if (swipe.flick <= 0) swipe.dir = 0; }
+    return swipe.dir;
+  }
+
+  // Sprint: tap a direction twice quickly while on the ground and you run 1.4x as fast for as long as
+  // you hold it, jumps included (the extra speed carries through the air). Let go or turn round and
+  // you're back to normal. Works with the arrow keys / A D, the on-screen ◀ ▶, and two quick swipes.
+  let lastTap = { dir: 0, t: -1e9 };
+  function tapDir(d) {
+    const now = performance.now();
+    if (lastTap.dir === d && now - lastTap.t < P.tapGap * 1000 && me.ground && !me.swing && !busy) {
+      me.sprint = d;
+      dust(me.x + me.w / 2 - d * 8, me.y + me.h, 7);   // a kick of dust as you take off
+    }
+    lastTap = { dir: d, t: now };
+  }
+
   const held = (list) => list.some(k => keys[k]);
 
   // ---------- physics ----------
   function step(dt) {
-    const dir = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
+    const sd = swipeDir(dt);   // a swipe steers like an arrow key
+    const dir = ((held(['ArrowRight', 'KeyD']) || touch.r || sd > 0) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l || sd < 0) ? 1 : 0);
     const jumpHeld = held(JUMP) || held(UP) || touch.j;
 
     bobStep(dt);
@@ -1377,6 +1483,8 @@
     if (me.swing) { swingStep(dt, dir); return; }
 
     me.lock -= dt;
+    if (me.sprint && dir !== me.sprint) me.sprint = 0;   // let go or turned round: back to normal speed
+    const top = me.sprint ? P.max * P.sprint : P.max;
     const speedBefore = Math.abs(me.vx);
     const clinging = me.cling > 0 && me.wall !== 0;
     if (clinging) me.aimT += dt;
@@ -1397,7 +1505,7 @@
     }
     // a wall jump can launch you past top speed; ease back down instead of snapping
     if (me.lock <= 0) {
-      const cap = Math.max(P.max, speedBefore - 1400 * dt);
+      const cap = Math.max(top, speedBefore - 1400 * dt);
       me.vx = clamp(me.vx, -cap, cap);
     }
 
@@ -1586,6 +1694,7 @@
     }
     const isClinging = me.cling > 0 && me.wall !== 0;
     me.el.classList.toggle('cling', isClinging);
+    me.el.classList.toggle('sprint', !!me.sprint && Math.abs(me.vx) > P.max + 20);
     aimEl.classList.toggle('on', isClinging);
     if (isClinging) {
       aimEl.style.transform = `translate(${me.x + me.w / 2 - me.wall * 6}px, ${me.y + me.h * 0.4}px) scaleX(${-me.wall})`;
@@ -1660,7 +1769,15 @@
     setTimeout(() => { if (!zoomOpen) zoomEl.hidden = true; }, 200);
   }
   function stepZoom(d) { if (zoomList.length > 1) showZoom(zoomAt + d); }
+  // Clicking things in the world: a door takes you through it, a painting dives you into its game,
+  // and a room's screenshot zooms in. (A drag that moved the character isn't a click.)
   world.addEventListener('click', e => {
+    if (swipe.justMoved) return;
+    const canGo = !busy && !paused && !dive && !racing();
+    const dEl = e.target.closest('.door');
+    if (dEl) { const d = L.doors[+dEl.dataset.door]; if (d && canGo) go(d); return; }
+    const art = e.target.closest('.pic.painting');
+    if (art) { const h = holes[+art.dataset.art]; if (h && canGo) startDive(h); return; }
     const pic = e.target.closest('.pic.solid');
     if (pic && pic.querySelector('img')) openZoom(pic);
   });
@@ -2132,7 +2249,7 @@
   // number of frames, independent of the screen's refresh rate (or a hidden tab).
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
-      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; },
+      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; }, get swipe() { return swipe; },
       tick(n = 1, dt = 1 / 60) {
         for (let i = 0; i < n; i++) {
           if (!paused && !busy) { step(dt / 2); step(dt / 2); }
