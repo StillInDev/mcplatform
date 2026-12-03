@@ -1247,14 +1247,22 @@
   // can jump, dive, and jump out of it again (once: then you're committed until you land). Landing
   // from a dive is a slam: a big squash, a wide puff of dust, and rock chips off an island.
   function startPlunge() {
-    me.plunge = { t: 0 };
-    me.vy = -120; me.vx = me.face * P.plungeVx; me.sprint = 0; me.drop = 0;
+    // a dive keeps the speed you were already running at (never slower than its own push forward)
+    me.plunge = { t: 0, y0: me.y, vx: Math.max(P.plungeVx, Math.abs(me.vx)) };
+    me.vy = -120; me.vx = me.face * me.plunge.vx; me.sprint = 0; me.drop = 0;
     if (!me.plungeRefilled) { me.plungeRefilled = true; me.airJumps = Math.max(me.airJumps, 1); }
     me.sx = 0.82; me.sy = 1.22; me.svx = me.svy = 0;   // tucks long and thin, like diving into water
   }
-  function startRoll(dir, fromAngle, speed) {
-    me.roll = { t: 0, dir, a0: fromAngle, v: Math.max(P.rollVx, speed || 0) };
-    me.vx = dir * me.roll.v; me.face = dir;
+  // A roll keeps your momentum: it starts at the speed you hit the ground with (at least rollVx), and a
+  // dive from higher up adds more. Faster rolls last longer and go further, and he turns over like a
+  // ball, so a long roll is several somersaults (always finishing upright).
+  function startRoll(dir, fromAngle, speed, drop) {
+    const v = Math.min(1150, Math.max(P.rollVx, speed || 0) + Math.max(0, drop || 0) * 0.55);
+    const T = clamp(P.rollTime * (0.7 + 0.3 * v / P.rollVx) + Math.max(0, drop || 0) / 1000 * 0.4, 0.3, 1.15);
+    const dist = v * T * 0.85;                                  // how far the roll carries (see the speed curve in step)
+    const turns = clamp(Math.round((dist + fromAngle / 360 * 94) / 94), 1, 6);   // ~94px per turn: a ball about 30px across
+    me.roll = { t: 0, dir, a0: fromAngle, v, T, dist, end: turns * 360 };
+    me.vx = dir * v; me.face = dir;
   }
   // Flop: a face-plant. He lands flat on his front, skids, lies there a moment, then pops back up.
   function startFlop(dir) {
@@ -1848,7 +1856,7 @@
       const pl = me.plunge;
       pl.t += dt;
       if (pl.t >= P.plungeHang && !pl.go) { pl.go = true; me.vy = P.plungeVy; }
-      me.vx = me.face * P.plungeVx + (dir && dir !== me.face ? dir * 120 : 0);   // committed: only a little steer back
+      me.vx = me.face * pl.vx + (dir && dir !== me.face ? dir * 120 : 0);   // committed: only a little steer back
       if (pl.go) { pl.trail = (pl.trail || 0) - dt; if (pl.trail <= 0) { pl.trail = 0.035; plungeTrail(); } }
     }
     if (me.flop) {   // face down on the floor: skid to a stop, lie there a moment, then get up
@@ -1859,9 +1867,10 @@
       const r = me.roll;
       r.t += dt;
       // the roll ends when it's done, or if you jump, walk off an edge or bump into something
-      if (r.t >= P.rollTime || !me.ground || me.vy < 0 || (r.t > 0.03 && Math.abs(me.vx) < 40)) endRoll();
+      if (r.t >= r.T || !me.ground || me.vy < 0 || (r.t > 0.03 && Math.abs(me.vx) < 40)) endRoll();
       else {
-        me.vx = r.dir * r.v * (1 - 0.55 * r.t / P.rollTime);
+        const k = r.t / r.T;
+        me.vx = r.dir * r.v * (1 - 0.45 * k * k);   // holds its speed early on, then eases off
         r.puff = (r.puff || 0) - dt; if (r.puff <= 0) { r.puff = 0.06; kickDust(0.9); }
       }
     }
@@ -1957,7 +1966,7 @@
     if (me.tumble && me.ground && !wasGround) {
       const dirT = me.tumble.dir; me.tumble = null;
       dust(me.x + me.w / 2, me.y + me.h, 9);
-      if (Math.random() < 0.5) { squishLand(0.8); startRoll(dirT, Math.abs(me.pa || 0)); }
+      if (Math.random() < 0.5) { squishLand(0.8); startRoll(dirT, Math.abs(me.pa || 0), Math.abs(me.vx)); }
       else startFlop(dirT);
     }
     // landing from a fast vine fling: roll with it and carry the speed along the ground
@@ -1967,12 +1976,13 @@
       startRoll(Math.sign(me.vx), 0, Math.abs(me.vx) * 0.95);
     }
     const slam = !!(me.plunge && me.plunge.go && me.ground);
+    const diveDrop = slam ? me.y - me.plunge.y0 : 0;   // how far the dive fell before it hit
     if (me.plunge && (me.ground || clinging || me.swing)) me.plunge = null;   // a dive ends on landing, a wall or a vine
     if (slam) {
       squishLand(1);
       dust(me.x + me.w / 2, me.y + me.h, 13);
       // he hits head-first and tucks into a forward roll, carrying the dive's speed along the ground
-      startRoll(me.face, P.plungeAngle);
+      startRoll(me.face, P.plungeAngle, Math.abs(me.vx), diveDrop);   // how fast you were going, how far you dove
     } else if (me.ground && !wasGround && impact > 200) {
       const k = Math.min(1, (impact - 200) / 900);
       squishLand(k);
@@ -2137,9 +2147,10 @@
     } else if (me.tumble) {   // shot sideways: flying flat like a missile, nose a little down as he drops
       const tgt = me.tumble.dir * (75 + clamp(me.vy / 900, -0.3, 0.4) * 40);
       me.pa = (me.pa || 0) + (tgt - (me.pa || 0)) * Math.min(1, dt * 16);
-    } else if (me.roll) {   // rolling: carry on from head-down round to upright, fast then easing out
-      const k = Math.min(1, me.roll.t / P.rollTime), e = 1 - (1 - k) * (1 - k);
-      me.pa = me.roll.dir * (me.roll.a0 + (360 - me.roll.a0) * e);
+    } else if (me.roll) {   // rolling: turns over in step with the ground it covers, like a ball
+      const r = me.roll, tt = Math.min(r.t, r.T);
+      const f = (tt - 0.15 * tt * tt * tt / (r.T * r.T)) / (0.85 * r.T);   // share of the roll's distance covered
+      me.pa = r.dir * (r.a0 + (r.end - r.a0) * f);
     } else {
       const pTarget = me.plunge ? me.face * P.plungeAngle * (me.plunge.go ? 1 : 0.3) : 0;
       me.pa = (me.pa || 0) + (pTarget - (me.pa || 0)) * Math.min(1, dt * (me.plunge ? 22 : 14));
