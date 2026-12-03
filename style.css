@@ -413,6 +413,7 @@ html, body {
   transition: opacity .35s, transform .45s cubic-bezier(.2,.8,.25,1.3);
 }
 #race-final[hidden] { display: none; }
+#race-final.timeup { white-space: nowrap; font-size: clamp(48px, 11vw, 180px); }
 #race-final.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
 /* the recent / best line above each race's word ("Max" one line, "Chow" a line higher) */

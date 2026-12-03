@@ -1138,6 +1138,7 @@
       r.started = true;
     }
     r.t += dt;
+    if (r.t >= RACE_LIMIT) { timeUp(); return; }   // too slow: the race is called off, nothing saved
     if (r.next < r.checks.length) {
       if (me.on === r.checks[r.next]) {
         r.checks[r.next].el.classList.replace('next', 'done');
@@ -1146,6 +1147,22 @@
         else { r.startEl.classList.remove('relay-start'); r.goalEl.classList.add('relay-goal'); }   // all done: head for the goal
       }
     } else if (me.on === r.goal) finishRace();
+  }
+  // Both races have a 1 minute limit. Run out of time and the race ends where you are: "time's up"
+  // in big red, the relay pads fade (or the islands glide home), and no time is recorded.
+  const RACE_LIMIT = 60;
+  function timeUp() {
+    const r = race;
+    r.finished = true;
+    r.startEl.classList.remove('relay-start');
+    r.goalEl.classList.remove('relay-goal');
+    if (RACES[r.id].bigFinish) showFinal(null);
+    if (RACES[r.id].shift) islandRace(null);
+    if (r.made) {
+      const mine = r.checks;
+      mine.forEach((p, i) => setTimeout(() => p.el.classList.add('gone'), 300 + i * 40));
+      setTimeout(() => { if (race === r) clearChecks(r); }, 1200);
+    } else clearChecks(r);
   }
   function finishRace() {
     const r = race;
@@ -1167,7 +1184,8 @@
   // the island run's final time: big, red, in the middle of the screen, then it fades
   function showFinal(t) {
     clearTimeout(finalTimer);
-    finalEl.textContent = fmtTime(t);
+    finalEl.textContent = t == null ? "time's up" : fmtTime(t);
+    finalEl.classList.toggle('timeup', t == null);
     finalEl.hidden = false;
     finalEl.classList.remove('on'); void finalEl.offsetWidth; finalEl.classList.add('on');
     finalTimer = setTimeout(hideFinal, 4000);
@@ -2337,7 +2355,7 @@
   // number of frames, independent of the screen's refresh rate (or a hidden tab).
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
-      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; },
+      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; }, get race() { return race; }, startRace,
       tick(n = 1, dt = 1 / 60) {
         for (let i = 0; i < n; i++) {
           if (!paused && !busy) { step(dt / 2); step(dt / 2); }
