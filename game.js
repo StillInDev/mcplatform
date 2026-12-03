@@ -592,7 +592,12 @@
   // He uses the same platforms you do (words, the sides and tops of screenshots) and he loves the
   // vines: he leaps for one in reach, climbs up a little, swings for fun, then flings himself off the
   // way he wants to go.
-  const MK = { w: 44, h: 50, img: 64, run: 295, walk: 80, acc: 2400, jump: 930, climb: 280,
+  // His speeds are shares of your top speed (P.max), so he keeps pace however the ninja is tuned:
+  // flat out he's a touch faster than your run (sprint, double-tap, to catch him).
+  const MK = { w: 44, h: 50, img: 64, run: P.max * 1.12, walk: P.max * 0.25, acc: 2800, jump: 930, climb: P.max * 0.95,
+               // crawling round things: speed (share of his run / walk pace), the chance he grabs an
+               // underside he jumps into (scared / calm), and how often he lets go of a ceiling when calm
+               crawl: 0.85, stickScared: 0.8, stickCalm: 0.45, dropRate: 0.35, ceilReach: 270,
                scare: 150, near: 200, pref: 330, band: 90,
                vineReach: 260, hands: 0.25, pump: 760, swingAmp: 0.8, fling: 820 };
   let monkey = null;
@@ -603,9 +608,10 @@
     const im = mk('img', '', el); im.src = src; im.alt = ''; im.draggable = false;
     mk('div', 'bang', el).textContent = '!';
     monkey = { el, x, y: GROUND - MK.h, vx: 0, vy: 0, ground: true, on: null, face: -1, drop: 0, wall: 0,
-               wander: 0, think: 0, cd: 0, dodge: 0, scared: false, t: 0, sx: 1, sy: 1, swing: null, vineCd: 0 };
+               wander: 0, think: 0, cd: 0, dodge: 0, scared: false, t: 0, sx: 1, sy: 1, swing: null, vineCd: 0, crawl: null };
   }
   function monkeyJump(m, dir, k = 1) {
+    m.crawl = null;
     m.vy = -MK.jump * k; m.vx = dir * MK.run; m.ground = false; m.on = null;
     m.sx = 0.75; m.sy = 1.3;
   }
@@ -657,6 +663,25 @@
       if (!dir && m.ground) m.face = -away;
       if (m.ground && dir && m.cd <= 0 && Math.random() < dt * 0.35) { monkeyJump(m, dir, 0.85); m.cd = 1.2; }
     }
+    if (m.crawl) { monkeyCrawl(m, dt, dir, top, dist); return; }
+    // scared on the ground with an underside (a word or a screenshot) right above him? jump up and grab it
+    if (m.ground && m.scared && m.cd <= 0 && Math.random() < dt * 2.5) {
+      const cx = m.x + MK.w / 2;
+      const ceil = platforms.filter(p => p !== m.on && cx > p.x + 10 && cx < p.x + p.w - 10)
+        .map(p => ({ p, b: crawlRect(p).y + crawlRect(p).h }))
+        .filter(o => o.b < m.y - 30 && o.b > m.y - MK.ceilReach).sort((a, b) => b.b - a.b)[0];
+      if (ceil) {
+        m.vy = -Math.sqrt(2 * P.g * (m.y - ceil.b + 30)); m.vx = dir * 60; m.ground = false; m.on = null;
+        m.cd = 0.5; m.sx = 0.75; m.sy = 1.3; m.wantStick = true;
+      }
+    }
+    // walking off the end of a word or a screenshot while fleeing (or just now and then): don't fall,
+    // swing round the corner and carry on down its side / along its underside
+    if (m.ground && m.on && dir && (m.scared ? Math.random() < 0.85 : Math.random() < 0.4) && !m.edgeNo) {
+      const r = crawlRect(m.on), cx = m.x + MK.w / 2;
+      if (dir > 0 && cx > r.x + r.w - 4) { startCrawl(m, m.on, r.w + 1, 1); monkeyCrawl(m, dt, dir, top, dist); return; }
+      if (dir < 0 && cx < r.x + 4) { startCrawl(m, m.on, 2 * r.w + 2 * r.h - 1, -1); monkeyCrawl(m, dt, dir, top, dist); return; }
+    }
     // he loves the vines: one in reach (and, if he's going somewhere, roughly that way)? leap for it
     if (m.ground && m.cd <= 0 && m.vineCd <= 0 && !busyNow && L.vines.length) {
       const v = monkeyVine(m, dir);
@@ -688,8 +713,19 @@
 
     const prevBottom = m.y + MK.h, prevTop = m.y;
     m.y += m.vy * dt;
-    if (m.vy < 0) for (const s of solids)
-      if (m.x + MK.w > s.x + 2 && m.x < s.x + s.w - 2 && prevTop >= s.y + s.h - 0.5 && m.y < s.y + s.h) { m.y = s.y + s.h; m.vy = 0; }
+    if (m.vy < 0) for (const s of platforms) {
+      const r = crawlRect(s), bot = r.y + r.h;
+      if (!(m.x + MK.w > r.x + 2 && m.x < r.x + r.w - 2 && prevTop >= bot - 0.5 && m.y < bot)) continue;
+      // head into an underside: grab on and hang upside down (usually), or bonk off a screenshot
+      if (!m.edgeNo && (m.wantStick || Math.random() < (m.scared ? MK.stickScared : MK.stickCalm))) {
+        m.wantStick = false;
+        const cx = clamp(m.x + MK.w / 2, r.x + 1, r.x + r.w - 1);
+        startCrawl(m, s, 2 * r.w + r.h - (cx - r.x), 0);
+        drawMonkey(m, dt, false);
+        return;
+      }
+      if (s.solid) { m.y = bot; m.vy = 0; }
+    }
     const was = m.ground, impact = m.vy;
     m.ground = false; m.on = null;
     if (m.y + MK.h >= GROUND) { m.y = GROUND - MK.h; m.vy = 0; m.ground = true; }
@@ -714,6 +750,18 @@
     }
     // when he climbs past the top edge, give him a hop up and over onto it
     if (climbing && m.wall === 0) { m.vy = -360; m.vx = dir * 160; }
+    // in the air against a screenshot's side: grab on and crawl (up and over, or down and under)
+    if (m.wall && !m.ground && !m.swing && !m.edgeNo) {
+      const s = solids.find(s => m.y + MK.h > s.y + 2 && m.y < s.y + s.h - 2 &&
+        (m.wall > 0 ? Math.abs(m.x + MK.w - s.x) < 1.5 : Math.abs(m.x - (s.x + s.w)) < 1.5));
+      if (s) {
+        const r = crawlRect(s), fy = clamp(m.y + MK.h * 0.5, r.y + 1, r.y + r.h - 1);
+        // his wall is on his right (m.wall 1): he's on the rect's left side; on his left: its right side
+        startCrawl(m, s, m.wall > 0 ? 2 * r.w + r.h + (r.y + r.h - fy) : r.w + (fy - r.y), 0);
+        drawMonkey(m, dt, false);
+        return;
+      }
+    }
 
     drawMonkey(m, dt, climbing);
   }
@@ -728,9 +776,78 @@
     if (climbing || (m.wall && !m.ground)) tilt = -m.wall * 14 + Math.sin(m.t * 26) * 5;
     if (m.swing) tilt = -m.swing.th * 57.3 * 0.8;
     const ox = (MK.img - MK.w) / 2, oy = MK.img - MK.h;
-    m.el.style.transform = `translate(${m.x - ox}px, ${m.y - oy + bob}px) rotate(${tilt.toFixed(1)}deg) scale(${(m.face * m.sx).toFixed(3)}, ${m.sy.toFixed(3)})`;
+    if (m.crawl) {   // crawling round something: turned so his feet are on its surface, a scuttle in his step
+      const cm = Math.abs(m.crawl.c) > 0;
+      tilt = m.crawl.ang + (cm ? Math.sin(m.t * 24) * 5 : 0);
+    }
+    m.el.style.transform = `translate(${m.x - ox}px, ${m.y - oy + (m.crawl ? 0 : bob)}px) rotate(${tilt.toFixed(1)}deg) scale(${(m.face * m.sx).toFixed(3)}, ${m.sy.toFixed(3)})`;
     m.el.classList.toggle('flee', m.scared);
     m.el.classList.toggle('swinging', !!m.swing);
+  }
+
+  // ---- the monkey crawling round things ----
+  // He can go all the way round any word or screenshot: along its top, down its sides, upside down
+  // along its underside, and round the corners. His place is a distance `p` round its outline,
+  // clockwise from the top-left corner: top (→), right side (↓), underside (←), left side (↑).
+  // (A word's box runs well below its letters, so its underside is drawn up to the letters.)
+  const crawlRect = (s) => ({ x: s.x, y: s.y, w: s.w, h: s.solid ? s.h : Math.max(8, s.h * 0.6) });
+  function crawlAt(r, p) {
+    const W2 = r.w, H2 = r.h, P2 = 2 * W2 + 2 * H2;
+    p = ((p % P2) + P2) % P2;
+    if (p < W2) return { x: r.x + p, y: r.y, ang: 0, seg: 0 };
+    if (p < W2 + H2) return { x: r.x + W2, y: r.y + (p - W2), ang: 90, seg: 1 };
+    if (p < 2 * W2 + H2) return { x: r.x + W2 - (p - W2 - H2), y: r.y + H2, ang: 180, seg: 2 };
+    return { x: r.x, y: r.y + H2 - (p - 2 * W2 - H2), ang: 270, seg: 3 };
+  }
+  function startCrawl(m, s, p, c) {
+    m.crawl = { s, p, c, t: 0, ang: 0 };
+    m.ground = false; m.on = null; m.vx = m.vy = 0; m.swing = null; m.wall = 0;
+    placeCrawl(m);
+  }
+  function placeCrawl(m) {
+    const k = m.crawl, at = crawlAt(crawlRect(k.s), k.p);
+    // ease the turn round a corner instead of snapping
+    let d = at.ang - k.ang; d = ((d + 540) % 360) - 180;
+    k.ang += d * 0.35; k.seg = at.seg;
+    m.x = at.x - MK.w / 2; m.y = at.y - MK.h;   // his feet (the bottom middle of his box) on the surface
+  }
+  function leaveCrawl(m, vx, vy) {
+    m.crawl = null; m.vx = vx; m.vy = vy; m.ground = false; m.on = null; m.cd = 0.35; m.sx = 0.8; m.sy = 1.25;
+    m.edgeNo = 0.4;   // don't grab the same edge again straight away
+    setTimeout(() => { m.edgeNo = 0; }, 400);
+  }
+  function monkeyCrawl(m, dt, dir, top, dist) {
+    const k = m.crawl, r = crawlRect(k.s), seg = crawlAt(r, k.p).seg;
+    k.t += dt;
+    // Which way round to go, for the way he wants to head (dir: -1 left, 1 right):
+    //  - along the top or the underside: just that way;
+    //  - on a side, heading away from it: down it (then off the bottom corner, carrying on);
+    //  - on a side, heading across it: up it and over the top.
+    let c = 0;
+    if (dir) c = seg === 0 ? dir : seg === 2 ? -dir : seg === 1 ? (dir > 0 ? 1 : -1) : (dir < 0 ? -1 : 1);
+    // hanging under something calmly? now and then he lets go and drops; idle on a side a while, the same
+    if (seg === 2 && !m.scared && k.t > 1.2 && Math.random() < dt * MK.dropRate) return leaveCrawl(m, c * 60, 0);
+    if (seg !== 0 && !dir && k.t > 4 && Math.random() < dt * 0.5) return leaveCrawl(m, 0, 0);
+    k.c = c;
+    if (c) m.face = c;
+    const before = k.p;
+    k.p += c * top * MK.crawl * dt;
+    const at = crawlAt(r, k.p);
+    // back on top: walk normally again
+    if (at.seg === 0 && seg !== 0) {
+      m.crawl = null; m.ground = true; m.on = k.s; m.x = at.x - MK.w / 2; m.y = r.y - MK.h; m.vy = 0; m.vx = c * top * 0.6;
+      m.edgeNo = 1; setTimeout(() => { m.edgeNo = 0; }, 700);   // and don't go straight back over the edge
+      drawMonkey(m, dt, false);
+      return;
+    }
+    // round a bottom corner, between a side and the underside, still heading somewhere: let go there
+    // and carry on through the air that way (rather than doubling back along the other face)
+    if (dir && at.seg !== seg && (at.seg === 2 || seg === 2)) {
+      k.p = before; placeCrawl(m);
+      return leaveCrawl(m, dir * top * 0.8, 0);
+    }
+    placeCrawl(m);
+    drawMonkey(m, dt, false);
   }
 
   // ---- the monkey on the vines ----
