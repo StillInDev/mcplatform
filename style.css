@@ -677,3 +677,20 @@ html, body {
 /* rolling after a head dive: he balls up (round body, feet tucked away) */
 #player.rolling .bod { border-radius: 50%; }
 #player.rolling .foot, #player.rolling .tail { opacity: 0; }
+
+/* info room <-> technical room, in place: the old room falls away, the new one drops in */
+.layer > .fall-off, .walker.fall-off, .monkey.fall-off { animation: falloff .7s cubic-bezier(.55, 0, 1, .45) var(--d, 0ms) forwards !important; pointer-events: none; }
+@keyframes falloff { to { transform: translate(var(--fx), 1100px) rotate(var(--fr)); } }
+.layer > .drop-in { animation: dropin .75s cubic-bezier(.2, 1.25, .45, 1) var(--d, 0ms) backwards !important; }
+@keyframes dropin { from { transform: translateY(-1000px) rotate(var(--fr)); } }
+/* the cap flying off his head when you shake it loose */
+.cap-flyoff { position: absolute; width: 48px; z-index: 6; pointer-events: none; animation: capfly 1.3s cubic-bezier(.3, 0, .8, .6) forwards; }
+.cap-flyoff svg { display: block; width: 48px; height: auto; }
+.cap-flyoff .board { fill: #17140f; stroke: var(--paper); stroke-width: 2; stroke-linejoin: round; }
+.cap-flyoff .crown { fill: #2c2721; stroke: var(--paper); stroke-width: 1.5; }
+.cap-flyoff .tassel { fill: var(--accent); stroke: var(--accent); stroke-width: 2.5; }
+.cap-flyoff path.tassel { fill: none; }
+@keyframes capfly {
+  30% { transform: translate(calc(var(--dx) * .35), -110px) rotate(calc(var(--r) * .3)); }
+  100% { transform: translate(var(--dx), 900px) rotate(var(--r)); }
+}
