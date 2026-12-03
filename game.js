@@ -447,10 +447,10 @@
       painting(p, 40, pw, ph);
       const word = text({ x: 0, y: 740 - ph - 132, size: 96, cls: 'outline', text: (p.verb || 'visit').toUpperCase() });
       word.style.left = Math.max(8, 40 + pw / 2 - word.offsetWidth / 2) + 'px';
-      doorX = Math.max(40 + pw + 60, word.offsetLeft + word.offsetWidth + 20);
+      doorX = Math.max(40 + pw + 150, word.offsetLeft + word.offsetWidth + 110);   // a clear gap between the painting and the door
     }
     // back to the hub, stepping out of this project's own "info" door up on its island
-    door({ x: doorX, label: '← all projects', go: () => { exitTo = p.slug; location.hash = '#/'; } });
+    door({ x: doorX, label: 'all projects', go: () => { exitTo = p.slug; location.hash = '#/'; } });
     const spawnX = doorX + 96;
     capPickup(p, doorX + 120);   // the graduation cap: the technical version
     const tx = doorX + 200;
@@ -459,7 +459,8 @@
     // on a narrow screen (a phone held upright, ~600px of the world across) the name and description
     // shrink to fit across the view, so you can read them without walking back and forth
     const narrow = innerWidth / scale < 1000;
-    const desc = text({ x: tx, bottom: 762, w: narrow ? 500 : 700, size: narrow ? 25 : 27, lh: 2.3, cls: 'para', text: p.blurb });
+    const RAISE = 80;   // lifts the name, description and screenshots so the room sits nearer the middle of the screen
+    const desc = text({ x: tx, bottom: 762 - RAISE, w: narrow ? 500 : 700, size: narrow ? 25 : 27, lh: 2.3, cls: 'para', text: p.blurb });
     const title = text({ x: tx, y: 0, size: narrow ? 78 : 110, cls: 'display', color: p.color, text: p.title });
     L.jumpTo = { here: title.querySelector('.word') };   // the top-left title's project name teleports you onto it
     title.style.top = (desc.offsetTop - title.offsetHeight - 4) + 'px';
@@ -469,15 +470,15 @@
     // that you can always walk underneath, and the gaps between them are wall-jump shafts.
     const picX = Math.max(right(desc), right(title)) + 140;
     if (theme.front) theme.front(picX);
-    const main = p.portrait ? { w: 210, h: 420, y: 300 } : { w: 440, h: 254, y: 470 };
+    const main = p.portrait ? { w: 210, h: 420, y: 300 - RAISE } : { w: 440, h: 254, y: 470 - RAISE };
     text({ x: picX, y: main.y - 30, size: 15, cls: 'mono ghost', solid: false, text: 'screenshot ↓' });
-    text({ x: picX - 250, y: 250, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
+    text({ x: picX - 250, y: 250 - RAISE, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
     const img = pic({ x: picX, y: main.y, w: main.w, h: main.h, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'solid' });
 
     let end = right(img);
     (p.shots || []).forEach((s, i) => {
       const w = s.portrait ? 150 : 340, h = s.portrait ? 290 : 212;
-      const top = i % 2 ? 360 : 460;
+      const top = (i % 2 ? 360 : 460) - RAISE;
       const sx = end + 120;
       text({ x: sx, y: top - 28, size: 13, cls: 'mono ghost', solid: false, text: s.cap });
       pic({ x: sx, y: top, w, h, src: s.src, color: p.color, alt: s.cap, cls: 'solid' });
@@ -2560,7 +2561,7 @@
   function buildTech(p) {
     const T = TECH[p.slug];
     deco('blueprint', 0, 0, '', false);
-    door({ x: 40, label: '← info', go: () => { location.hash = '#/p/' + p.slug; } });
+    door({ x: 40, label: 'info', go: () => { location.hash = '#/p/' + p.slug; } });
     const spawnX = 150;
     const tx = 240;
     // front: the stack, the name, "under the hood", and a summary whose words climb like a ladder
