@@ -2166,6 +2166,9 @@
     G.waves.push({ z, gx: G.gx, gy: G.gy, gapR, shards });
   }
 
+  // did (or would) the ninja go through this wall's gold ring? His middle has to be inside the
+  // ring's band (a little give past its middle line), the same test the aim marker shows
+  const inRing = (w, G) => Math.hypot(G.x - w.gx, G.y - w.gy) < w.gapR - 2;
   function updateFall(dt) {
     const G = fallG;
     G.t += dt;
@@ -2208,7 +2211,7 @@
           if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s }; break; }
         }
         // threaded the gold ring? speed burst, points, and the combo climbs; missing it resets the combo
-        if (!G.crash && Math.hypot(G.x - w.gx, G.y - w.gy) < w.gapR - FG.ninjaR * 0.3) {
+        if (!G.crash && inRing(w, G)) {
           G.combo = Math.min(FG.comboMax, G.combo + 1);
           if (G.combo === FG.comboMax) secret('combo');
           const pts = FG.ringBonus * G.combo;
@@ -2358,6 +2361,29 @@
     c.fillStyle = accent; c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1.2;
     c.beginPath(); c.ellipse(0, knotY, R * 0.3, R * 0.24, 0, 0, Math.PI * 2); c.fill(); c.stroke();
     c.restore();
+    // Aim marker. The camera rides above you, so a ring out ahead is drawn higher up the screen than
+    // where it really is, and lining yourself up with it by eye steers you too high. So on the next
+    // ring's wall, mark the spot you'd pass through if you held this line: a small cross, gold
+    // inside the ring (you'll get the boost), pale outside it. Get the gold cross in the ring.
+    const next = G.waves.filter(w => w.z > FG.zn).sort((a, b) => a.z - b.z)[0];
+    if (next) {
+      const [ax, ay] = P2(G.x, G.y, next.z), on = inRing(next, G);
+      const sz = Math.max(9, 18 * k(next.z));
+      c.globalAlpha = clamp((FG.far - next.z) / 1500, 0, 1);
+      const cross = () => {
+        c.beginPath();
+        c.moveTo(ax - sz, ay); c.lineTo(ax - sz * 0.35, ay); c.moveTo(ax + sz * 0.35, ay); c.lineTo(ax + sz, ay);
+        c.moveTo(ax, ay - sz); c.lineTo(ax, ay - sz * 0.35); c.moveTo(ax, ay + sz * 0.35); c.lineTo(ax, ay + sz);
+        c.stroke();
+      };
+      // drawn over everything (even you), with a dark outline so it shows up against any rock
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(10,8,30,0.8)'; c.lineWidth = on ? 6 : 5; cross();
+      c.strokeStyle = on ? '#ffd56a' : 'rgba(242,237,227,0.9)'; c.lineWidth = on ? 3 : 2.2; cross();
+      c.lineCap = 'butt';
+      c.beginPath(); c.arc(ax, ay, on ? 3 : 2, 0, Math.PI * 2); c.fillStyle = c.strokeStyle; c.fill();
+      c.globalAlpha = 1;
+    }
     // a gold burst around you for each ring threaded, and the points floating up
     for (const q of G.flashes) {
       const k2 = q.t / 0.5;
