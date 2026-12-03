@@ -660,3 +660,14 @@ html, body {
 #player .foot.b { right: 3px; }
 #player .tail { position: absolute; top: 21px; right: calc(100% - 6px); width: 15px; height: 4px; border-radius: 2px 0 0 2px;
   background: var(--accent); transform-origin: 100% 50%; }
+
+/* the race clock: top middle while a race is on; red and pulsing in the last 10 seconds */
+#race-clock {
+  position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 11; pointer-events: none;
+  padding: 6px 14px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink);
+  font: 700 18px/1 var(--mono); font-variant-numeric: tabular-nums; min-width: 92px; text-align: center;
+}
+#race-clock[hidden] { display: none; }
+#race-clock.late { background: var(--accent); color: var(--paper); animation: clockpulse 1s ease-in-out infinite; }
+@keyframes clockpulse { 50% { transform: translateX(-50%) scale(1.08); } }
+@media (max-width: 640px) { #race-clock { top: 62px; font-size: 16px; } }
