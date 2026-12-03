@@ -919,7 +919,7 @@
       + '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div><div class="cap">' + capSVG() + '</div>';
     me.feet = me.el.querySelectorAll('.foot'); me.tail = me.el.querySelector('.tail'); me.runPh = 0;
     me.el.classList.toggle('capped', tech);
-    Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false, plunge: null, plungeRefilled: false, pa: 0, roll: null });
+    Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false, plunge: null, plungeRefilled: false, pa: 0, roll: null, flop: null, tumble: null });
 
     // aim wedge shown while clinging: 0° (flat) to 60° (steep), narrow end at the ninja
     const R = 92, t = P.aimMax * Math.PI / 180;
@@ -996,7 +996,7 @@
     if (racing()) endRace();
     dust(me.x + me.w / 2, me.y + me.h, 9);   // gone from here...
     Object.assign(me, { x: plat.x + plat.w / 2 - me.w / 2, y: plat.y - me.h, vx: 0, vy: 0, ground: true, on: plat,
-                        swing: null, cling: 0, wall: 0, lock: 0, wj: false, sprint: 0, drop: 0, coyote: P.coyote, airJumps: P.airJumps, plunge: null, plungeRefilled: false, pa: 0, roll: null });
+                        swing: null, cling: 0, wall: 0, lock: 0, wj: false, sprint: 0, drop: 0, coyote: P.coyote, airJumps: P.airJumps, plunge: null, plungeRefilled: false, pa: 0, roll: null, flop: null, tumble: null });
     me.sx = 0.4; me.sy = 1.6;
     dust(me.x + me.w / 2, me.y + me.h, 9);   // ...and here
     me.el.classList.remove('teleport'); void me.el.offsetWidth; me.el.classList.add('teleport');
@@ -1091,6 +1091,7 @@
   }
   function pressJump() {
     if (busy) return;
+    if (me.flop) { if (me.flop.t < 0.25) return; endFlop(); }   // a moment face-down before you can scramble up
     if (me.swing) letGo(true);
     else if (clinging()) wallJump();
     else if (!me.ground && me.coyote <= 0 && me.airJumps > 0) airJump();   // a fresh press in mid-air (also jumps out of a head dive)
@@ -1126,6 +1127,20 @@
     me.vy = -120; me.vx = me.face * P.plungeVx; me.sprint = 0; me.drop = 0;
     if (!me.plungeRefilled) { me.plungeRefilled = true; me.airJumps = Math.max(me.airJumps, 1); }
     me.sx = 0.82; me.sy = 1.22; me.svx = me.svy = 0;   // tucks long and thin, like diving into water
+  }
+  function startRoll(dir, fromAngle) {
+    me.roll = { t: 0, dir, a0: fromAngle };
+    me.vx = dir * P.rollVx; me.face = dir;
+  }
+  // Flop: a face-plant. He lands flat on his front, skids, lies there a moment, then pops back up.
+  function startFlop(dir) {
+    me.flop = { t: 0, dir };
+    me.face = dir; me.vx = dir * 260; me.lock = 0.75;   // no walking while face-down
+    squishLand(1);
+  }
+  function endFlop() {
+    me.flop = null; me.lock = 0;
+    squishJump(0.45);   // springs back up; the render swings him upright
   }
   function endRoll() {
     me.roll = null;
@@ -1525,7 +1540,8 @@
   // into a screenshot's side while swiping clings to it, just like holding an arrow key into it.
   // A press that barely moves is a click (doors, paintings, screenshots), not a swipe.
   const swipe = { id: null, dir: 0, moved: false, justMoved: false, flick: 0 };
-  const SWIPE = { start: 12, turn: 22, jump: 42, drop: 54, flickMs: 260, flickHold: 0.32 };
+  // small thresholds so he answers the finger right away (in screen px)
+  const SWIPE = { start: 8, turn: 8, jump: 26, drop: 40, flickMs: 260, flickHold: 0.32 };
   viewport.addEventListener('pointerdown', e => {
     // a new press always starts a fresh swipe (so a release we never saw can't leave one stuck)
     if (paused || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -1590,6 +1606,14 @@
     const sd = swipeDir(dt);   // a swipe steers like an arrow key
     const dir = ((held(['ArrowRight', 'KeyD']) || touch.r || sd > 0) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l || sd < 0) ? 1 : 0);
     const jumpHeld = held(JUMP) || held(UP) || touch.j;
+    // a drag steers like a stick: the moment it points somewhere new, he's already going that way
+    // (on the ground straight to half speed; in the air the old momentum is mostly cut)
+    if (sd && sd !== me.lastSd && !me.swing && !me.roll && !me.flop && me.lock <= 0) {
+      if (me.ground) me.vx = sd * Math.max(Math.abs(me.vx) * (Math.sign(me.vx) === sd ? 1 : 0.35), P.max * 0.55);
+      else if (Math.sign(me.vx) !== sd) me.vx *= 0.3;
+      me.face = sd;
+    }
+    me.lastSd = sd;
 
     bobStep(dt);
     me.vineCd -= dt;
@@ -1628,6 +1652,10 @@
       if (pl.t >= P.plungeHang && !pl.go) { pl.go = true; me.vy = P.plungeVy; }
       me.vx = me.face * P.plungeVx + (dir && dir !== me.face ? dir * 120 : 0);   // committed: only a little steer back
       if (pl.go) { pl.trail = (pl.trail || 0) - dt; if (pl.trail <= 0) { pl.trail = 0.035; plungeTrail(); } }
+    }
+    if (me.flop) {   // face down on the floor: skid to a stop, lie there a moment, then get up
+      me.flop.t += dt;
+      if (me.flop.t >= 0.75 || !me.ground) endFlop();
     }
     if (me.roll) {
       const r = me.roll;
@@ -1726,13 +1754,21 @@
       if (me.x + me.w > h.x + 6 && me.x < h.x + h.w - 6 && me.y + me.h > h.y + 6 && me.y < h.y + h.h - 6) { startDive(h); break; }
     }
 
+    // shot sideways out of a portal: you come down in a roll or a flop
+    if (me.tumble && (clinging || me.swing)) me.tumble = null;
+    if (me.tumble && me.ground && !wasGround) {
+      const dirT = me.tumble.dir; me.tumble = null;
+      dust(me.x + me.w / 2, me.y + me.h, 9);
+      if (Math.random() < 0.5) { squishLand(0.8); startRoll(dirT, Math.abs(me.pa || 0)); }
+      else startFlop(dirT);
+    }
     const slam = !!(me.plunge && me.plunge.go && me.ground);
     if (me.plunge && (me.ground || clinging || me.swing)) me.plunge = null;   // a dive ends on landing, a wall or a vine
     if (slam) {
       squishLand(1);
       dust(me.x + me.w / 2, me.y + me.h, 13);
       // he hits head-first and tucks into a forward roll, carrying the dive's speed along the ground
-      me.roll = { t: 0, dir: me.face }; me.vx = me.face * P.rollVx;
+      startRoll(me.face, P.plungeAngle);
     } else if (me.ground && !wasGround && impact > 200) {
       const k = Math.min(1, (impact - 200) / 900);
       squishLand(k);
@@ -1892,14 +1928,21 @@
     // head dive: tip head-first (a little during the hang, all the way once he shoots down); after a
     // slam he stays head-down for a blink, then swings upright. He turns about his middle.
     me.el.classList.toggle('rolling', !!me.roll);
-    if (me.roll) {   // rolling: carry on from head-down round to upright, fast then easing out
+    if (me.flop) {   // flat on his face
+      me.pa = (me.pa || 0) + (me.flop.dir * 90 - (me.pa || 0)) * Math.min(1, dt * 30);
+    } else if (me.tumble) {   // shot sideways: flying flat like a missile, nose a little down as he drops
+      const tgt = me.tumble.dir * (75 + clamp(me.vy / 900, -0.3, 0.4) * 40);
+      me.pa = (me.pa || 0) + (tgt - (me.pa || 0)) * Math.min(1, dt * 16);
+    } else if (me.roll) {   // rolling: carry on from head-down round to upright, fast then easing out
       const k = Math.min(1, me.roll.t / P.rollTime), e = 1 - (1 - k) * (1 - k);
-      me.pa = me.roll.dir * (P.plungeAngle + (360 - P.plungeAngle) * e);
+      me.pa = me.roll.dir * (me.roll.a0 + (360 - me.roll.a0) * e);
     } else {
       const pTarget = me.plunge ? me.face * P.plungeAngle * (me.plunge.go ? 1 : 0.3) : 0;
       me.pa = (me.pa || 0) + (pTarget - (me.pa || 0)) * Math.min(1, dt * (me.plunge ? 22 : 14));
     }
-    const spin = Math.abs(me.pa) > 0.5 ? `translate(0px, ${-me.h / 2}px) rotate(${me.pa.toFixed(1)}deg) translate(0px, ${me.h / 2}px) ` : '';
+    // turning about his middle; lying sideways he's shorter than he is tall, so drop him onto the floor
+    const sink = me.ground ? (me.h - me.w) / 2 * Math.abs(Math.sin(me.pa * Math.PI / 180)) : 0;
+    const spin = Math.abs(me.pa) > 0.5 ? `translate(0px, ${(sink - me.h / 2).toFixed(1)}px) rotate(${me.pa.toFixed(1)}deg) translate(0px, ${me.h / 2}px) ` : '';
     me.el.style.transform = `translate(${me.x}px, ${(me.y + bob).toFixed(2)}px) ${spin}rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
     if (dive || emerge) {
@@ -2525,7 +2568,8 @@
     mk('div', 'tier', el).textContent = L1.name;
     busy = true;
     me.x = x - me.w / 2; me.y = GROUND - me.h; me.vx = me.vy = 0; me.el.style.opacity = 0;
-    portalOut = { L: L1, x, el, t: 0, launched: false, dir: Math.random() < 0.5 ? -1 : 1, trailT: 0, spin: null };
+    // half the time it fires you sideways (left or right) in a low, fast shot instead of straight up
+    portalOut = { L: L1, x, el, t: 0, launched: false, dir: Math.random() < 0.5 ? -1 : 1, trailT: 0, spin: null, side: Math.random() < 0.5 };
     requestAnimationFrame(() => el.classList.add('open'));
   }
   function spark(x, y, dx, dy, big) {
@@ -2541,10 +2585,15 @@
       po.launched = true;
       if (L1.name === 'supernova') secret('supernova');
       me.el.style.opacity = 1;
-      me.vy = L1.vy; me.vx = L1.vx * po.dir; me.face = po.dir || 1;
-      me.ground = false; me.on = null; me.lock = 0.35; me.wj = true;
+      const tier = LAUNCH.indexOf(L1);
+      if (po.side) {   // a cannon shot along the floor: you'll come down in a roll or a flop
+        me.vy = -(380 + tier * 45); me.vx = po.dir * (460 + tier * 110);
+        me.tumble = { dir: po.dir };
+      } else { me.vy = L1.vy; me.vx = L1.vx * po.dir; }
+      me.face = po.dir || 1;
+      me.ground = false; me.on = null; me.lock = po.side ? 0.6 : 0.35; me.wj = true;
       me.sx = 1 / Math.sqrt(L1.stretch); me.sy = L1.stretch; me.svx = me.svy = 0;
-      po.spin = L1.turns ? { t: 0, dur: 2 * Math.abs(L1.vy) / P.g * 0.85, turns: L1.turns * (po.dir || 1) } : null;
+      po.spin = L1.turns && !po.side ? { t: 0, dur: 2 * Math.abs(L1.vy) / P.g * 0.85, turns: L1.turns * (po.dir || 1) } : null;
       for (let i = 0; i < L1.burst; i++) { const a = -Math.PI * (i + 0.5) / L1.burst; spark(po.x, GROUND - 12, Math.cos(a) * rand(60, 160), Math.sin(a) * rand(60, 200), L1.burst > 20); }
       busy = false;
     }
@@ -2759,7 +2808,7 @@
   // number of frames, independent of the screen's refresh rate (or a hidden tab).
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
-      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; }, get swipe() { return swipe; }, get race() { return race; }, startRace,
+      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; }, get swipe() { return swipe; }, get race() { return race; }, startRace, startPortal, get portalOut() { return portalOut; },
       tick(n = 1, dt = 1 / 60) {
         for (let i = 0; i < n; i++) {
           if (!paused && !busy) { step(dt / 2); step(dt / 2); }
