@@ -686,9 +686,9 @@ html, body {
 #player.rolling .foot, #player.rolling .tail { opacity: 0; }
 
 /* info room <-> technical room, in place: the old room falls away, the new one drops in */
-.layer > .fall-off, .walker.fall-off, .monkey.fall-off { animation: falloff .7s cubic-bezier(.55, 0, 1, .45) var(--d, 0ms) forwards !important; pointer-events: none; }
+.layer .fall-off, .walker.fall-off, .monkey.fall-off { animation: falloff .7s cubic-bezier(.55, 0, 1, .45) var(--d, 0ms) forwards !important; pointer-events: none; }
 @keyframes falloff { to { transform: translate(var(--fx), 1100px) rotate(var(--fr)); } }
-.layer > .drop-in { animation: dropin .75s cubic-bezier(.2, 1.25, .45, 1) var(--d, 0ms) backwards !important; }
+.layer .drop-in { animation: dropin .75s cubic-bezier(.2, 1.25, .45, 1) var(--d, 0ms) backwards !important; }
 @keyframes dropin { from { transform: translateY(-1000px) rotate(var(--fr)); } }
 /* the cap flying off his head when you shake it loose */
 .cap-flyoff { position: absolute; width: 48px; z-index: 6; pointer-events: none; animation: capfly 1.3s cubic-bezier(.3, 0, .8, .6) forwards; }
@@ -701,3 +701,5 @@ html, body {
   30% { transform: translate(calc(var(--dx) * .35), -110px) rotate(calc(var(--r) * .3)); }
   100% { transform: translate(var(--dx), 900px) rotate(var(--r)); }
 }
+/* words fly as separate pieces (a transform needs them to be boxes while they move) */
+.block > span.fall-off, .block > span.drop-in { display: inline-block; }

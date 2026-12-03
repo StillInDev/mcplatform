@@ -3013,20 +3013,29 @@
   // the room falls off the bottom of the screen, the other room's things drop in from the top, and
   // the ninja stays right where he is (no fade, no new scene).
   let swapIn = null;
+  // the loose pieces of a room: each word of its text on its own, and every other thing whole
+  function roomPieces() {
+    const out = [];
+    world.querySelectorAll('.layer > :not(.ground)').forEach(e => {
+      const words = e.classList.contains('block') && !e.classList.contains('pic') ? e.querySelectorAll(':scope > span') : [];
+      if (words.length) out.push(...words); else out.push(e);
+    });
+    return out;
+  }
   function swapRoom(hash) {
     busy = true;
-    world.querySelectorAll('.layer > :not(.ground), .walker, .monkey').forEach(e => {
+    [...roomPieces(), ...world.querySelectorAll('.walker, .monkey')].forEach(e => {
       e.style.setProperty('--d', rand(0, 220).toFixed(0) + 'ms');
       e.style.setProperty('--fx', rand(-90, 90).toFixed(0) + 'px');
-      e.style.setProperty('--fr', rand(-45, 45).toFixed(0) + 'deg');
+      e.style.setProperty('--fr', rand(-70, 70).toFixed(0) + 'deg');
       e.classList.add('fall-off');
     });
     setTimeout(() => { swapIn = { x: me.x, y: me.y, face: me.face }; location.hash = hash; }, 700);
   }
   function dropIn() {
-    world.querySelectorAll('.layer > :not(.ground)').forEach(e => {
-      e.style.setProperty('--d', rand(0, 320).toFixed(0) + 'ms');
-      e.style.setProperty('--fr', rand(-20, 20).toFixed(0) + 'deg');
+    roomPieces().forEach(e => {
+      e.style.setProperty('--d', rand(0, 380).toFixed(0) + 'ms');
+      e.style.setProperty('--fr', rand(-35, 35).toFixed(0) + 'deg');
       e.classList.add('drop-in');
     });
     setTimeout(() => world.querySelectorAll('.drop-in').forEach(e => e.classList.remove('drop-in')), 1200);
