@@ -673,3 +673,7 @@ html, body {
 @media (max-width: 640px) { #race-clock { top: 62px; font-size: 16px; } }
 /* the tech doc's diagram shrinks to fit the column instead of scrolling sideways */
 #techdoc .td-arch svg { display: block; width: 100%; height: auto; max-width: 1130px; margin: 0 auto; }
+
+/* rolling after a head dive: he balls up (round body, feet tucked away) */
+#player.rolling .bod { border-radius: 50%; }
+#player.rolling .foot, #player.rolling .tail { opacity: 0; }
