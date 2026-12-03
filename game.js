@@ -1135,9 +1135,9 @@
     if (!me.plungeRefilled) { me.plungeRefilled = true; me.airJumps = Math.max(me.airJumps, 1); }
     me.sx = 0.82; me.sy = 1.22; me.svx = me.svy = 0;   // tucks long and thin, like diving into water
   }
-  function startRoll(dir, fromAngle) {
-    me.roll = { t: 0, dir, a0: fromAngle };
-    me.vx = dir * P.rollVx; me.face = dir;
+  function startRoll(dir, fromAngle, speed) {
+    me.roll = { t: 0, dir, a0: fromAngle, v: Math.max(P.rollVx, speed || 0) };
+    me.vx = dir * me.roll.v; me.face = dir;
   }
   // Flop: a face-plant. He lands flat on his front, skids, lies there a moment, then pops back up.
   function startFlop(dir) {
@@ -1457,12 +1457,14 @@
     if (!s) return;
     me.swing = null;
     me.vineCd = SW.regrab;
+    me.fling = false;
     s.v.held = -1;   // the rope swings free again
     if (launch) {
       me.vx *= SW.boostX; me.vy -= SW.boostY;
       const sp = Math.hypot(me.vx, me.vy);   // a big swing is a big leap, not a slingshot across the room
       if (sp > SW.maxFling) { me.vx *= SW.maxFling / sp; me.vy *= SW.maxFling / sp; }
       me.lock = 0.15; me.wj = true;   // let the fling carry before steering and the speed cap kick in
+      me.fling = true;                // and keep its momentum through the air (see step)
       squishJump(0.9);
     }
   }
@@ -1654,12 +1656,14 @@
     } else if (me.ground) {
       const f = P.fric * dt;
       me.vx = Math.abs(me.vx) <= f ? 0 : me.vx - Math.sign(me.vx) * f;
-    } else if (me.lock <= 0) {
+    } else if (me.lock <= 0 && !(me.fling && Math.abs(me.vx) > top)) {   // a vine fling isn't slowed by air drag
       me.vx *= 1 - 1.2 * dt;
     }
     // a wall jump can launch you past top speed; ease back down instead of snapping
     if (me.lock <= 0) {
-      const cap = Math.max(top, speedBefore - 1400 * dt);
+      // over top speed (a fling or a wall jump) eases back down; a vine fling keeps most of its speed
+      // until you land, so letting go at the bottom of a big swing carries you a long way
+      const cap = Math.max(top, speedBefore - (me.fling && !me.ground ? 220 : 1400) * dt);
       me.vx = clamp(me.vx, -cap, cap);
     }
 
@@ -1680,12 +1684,12 @@
       // the roll ends when it's done, or if you jump, walk off an edge or bump into something
       if (r.t >= P.rollTime || !me.ground || me.vy < 0 || (r.t > 0.03 && Math.abs(me.vx) < 40)) endRoll();
       else {
-        me.vx = r.dir * P.rollVx * (1 - 0.55 * r.t / P.rollTime);
+        me.vx = r.dir * r.v * (1 - 0.55 * r.t / P.rollTime);
         r.puff = (r.puff || 0) - dt; if (r.puff <= 0) { r.puff = 0.06; kickDust(0.9); }
       }
     }
     me.coyote = me.ground ? P.coyote : me.coyote - dt;
-    if (me.ground || clinging) { me.airJumps = P.airJumps; me.plungeRefilled = false; }
+    if (me.ground || clinging) { me.airJumps = P.airJumps; me.plungeRefilled = false; me.fling = false; }
     me.buffer -= dt;
     me.drop -= dt;
 
@@ -1778,6 +1782,12 @@
       dust(me.x + me.w / 2, me.y + me.h, 9);
       if (Math.random() < 0.5) { squishLand(0.8); startRoll(dirT, Math.abs(me.pa || 0)); }
       else startFlop(dirT);
+    }
+    // landing from a fast vine fling: roll with it and carry the speed along the ground
+    if (me.fling && me.ground && !wasGround && !me.plunge && Math.abs(me.vx) > P.max * 1.25) {
+      me.fling = false;
+      dust(me.x + me.w / 2, me.y + me.h, 9);
+      startRoll(Math.sign(me.vx), 0, Math.abs(me.vx) * 0.95);
     }
     const slam = !!(me.plunge && me.plunge.go && me.ground);
     if (me.plunge && (me.ground || clinging || me.swing)) me.plunge = null;   // a dive ends on landing, a wall or a vine
