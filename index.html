@@ -18,6 +18,7 @@
 
   <header id="hud">
     <div id="hud-title"></div>
+    <button id="tech-btn" type="button" hidden>tech doc</button>
     <button id="list-btn" type="button">text view</button>
   </header>
 
@@ -44,6 +45,13 @@
     </div>
   </div>
 
+  <div id="techdoc" hidden>
+    <div class="list-inner">
+      <button id="techdoc-close" type="button">back to the game ✕</button>
+      <div id="techdoc-body"></div>
+    </div>
+  </div>
+
   <div id="race-final" hidden aria-live="polite"></div>
 
   <div id="zoom" hidden>
@@ -56,6 +64,7 @@
   <noscript><p style="padding:2rem;font-family:sans-serif">This portfolio is a small game and needs JavaScript. You can still see the project list in projects.js.</p></noscript>
 
   <script src="projects.js"></script>
+  <script src="tech.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

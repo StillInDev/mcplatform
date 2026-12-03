@@ -174,8 +174,10 @@
       const tags = text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
       return { p, i, x, tagsTop: tags.offsetTop };
     });
-    // one shared height: the island's rock clears the highest tags line of any project
-    const top = Math.min(...slots.map(s => s.tagsTop)) - 70;
+    // one shared height: the island's rock (about 86px deep, roots and shadow included) clears the
+    // highest tags line of any project even at the bottom of its bob, with a little air to spare
+    const ROCK_DEPTH = 86, BOB_MAX = 7, AIR = 8;
+    const top = Math.min(...slots.map(s => s.tagsTop)) - ROCK_DEPTH - BOB_MAX - AIR;
     // the painting hovers above the island, its bottom higher than the door's top, so you have to
     // jump on purpose to get in (walking past or up to the door won't pull you in)
     const LIFT = 118 + 24;   // door height + a gap
@@ -434,6 +436,7 @@
     }
     door({ x: doorX, label: '← all projects', go: () => { location.hash = '#/'; } });
     const spawnX = doorX + 96;
+    capPickup(p, doorX + 120);   // the graduation cap: the technical version
     const tx = doorX + 200;
 
     // tags, then the project name, stacked above the description (whose last line sits near the floor)
@@ -848,7 +851,8 @@
     me.swing = null; me.vineCd = 0; emerge = null; warpIn = null; warpOut = null; portalOut = null;
     endRace();
 
-    const spawn = p ? buildRoom(p) : buildHub();
+    const tech = !!(p && isTech() && TECH[p.slug]);
+    const spawn = p ? (tech ? buildTech(p) : buildRoom(p)) : buildHub();
     L.width = Math.max(L.width, 2400);
     root.style.width = L.width + 'px';
 
@@ -885,7 +889,10 @@
     spawnWalkers(p && p.walkers);
     spawnMonkey(p && p.mascot, spawn + 560);
     me.el = mk('div', '', world); me.el.id = 'player';
-    me.el.innerHTML = '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div>';
+    me.el.innerHTML = '<div class="tail"></div><div class="foot a"></div><div class="foot b"></div>'
+      + '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div><div class="cap">' + capSVG() + '</div>';
+    me.feet = me.el.querySelectorAll('.foot'); me.tail = me.el.querySelector('.tail'); me.runPh = 0;
+    me.el.classList.toggle('capped', tech);
     Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false });
 
     // aim wedge shown while clinging: 0° (flat) to 60° (steep), narrow end at the ninja
@@ -901,10 +908,12 @@
     const tpName = mk('button', 'hud-jump', hudTitle); tpName.type = 'button'; tpName.textContent = S.name;
     tpName.title = 'teleport to ' + S.name;
     hudTitle.append(' / ');
-    const s = mk('button', 'hud-jump here', hudTitle); s.type = 'button'; s.textContent = p ? p.title.toLowerCase() : 'projects';
-    s.title = 'teleport to ' + s.textContent;
+    const s = mk('button', 'hud-jump here', hudTitle); s.type = 'button'; s.textContent = p ? p.title.toLowerCase() + (tech ? ' / tech' : '') : 'projects';
+    s.title = 'teleport to ' + (p ? p.title : 'projects');
     tpName.addEventListener('click', e => { e.currentTarget.blur(); jumpTo('name'); });
     s.addEventListener('click', e => { e.currentTarget.blur(); jumpTo('here'); });
+    techBtn.hidden = !tech;
+    if (!techDoc.hidden && !tech) openTechDoc(false);
     document.title = p ? `${p.title} · ${S.name}` : `${S.name} · projects`;
 
     collect();
@@ -960,6 +969,7 @@
                h, solid: e.classList.contains('solid') };
     });
     solids = platforms.filter(p => p.solid);
+    if (L.cap) Object.assign(L.cap, { x: L.cap.el.offsetLeft, y: L.cap.el.offsetTop, w: L.cap.el.offsetWidth, h: L.cap.el.offsetHeight });
     holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go,
                                               floor: info.floor ?? GROUND }));   // floor: what you land on below it
     if (L.warp) { const { x, y } = worldPos(L.warp.el); Object.assign(L.warp, { x, y, w: L.warp.el.offsetWidth, h: L.warp.el.offsetHeight }); }
@@ -1164,6 +1174,7 @@
       r.started = true;
     }
     r.t += dt;
+    if (r.t >= RACE_LIMIT) { timeUp(); return; }   // too slow: the race is called off, nothing saved
     if (r.next < r.checks.length) {
       if (me.on === r.checks[r.next]) {
         r.checks[r.next].el.classList.replace('next', 'done');
@@ -1172,6 +1183,22 @@
         else { r.startEl.classList.remove('relay-start'); r.goalEl.classList.add('relay-goal'); }   // all done: head for the goal
       }
     } else if (me.on === r.goal) finishRace();
+  }
+  // Both races have a 1 minute limit. Run out of time and the race ends where you are: "time's up"
+  // in big red, the relay pads fade (or the islands glide home), and no time is recorded.
+  const RACE_LIMIT = 60;
+  function timeUp() {
+    const r = race;
+    r.finished = true;
+    r.startEl.classList.remove('relay-start');
+    r.goalEl.classList.remove('relay-goal');
+    if (RACES[r.id].bigFinish) showFinal(null);
+    if (RACES[r.id].shift) islandRace(null);
+    if (r.made) {
+      const mine = r.checks;
+      mine.forEach((p, i) => setTimeout(() => p.el.classList.add('gone'), 300 + i * 40));
+      setTimeout(() => { if (race === r) clearChecks(r); }, 1200);
+    } else clearChecks(r);
   }
   function finishRace() {
     const r = race;
@@ -1193,7 +1220,8 @@
   // the island run's final time: big, red, in the middle of the screen, then it fades
   function showFinal(t) {
     clearTimeout(finalTimer);
-    finalEl.textContent = fmtTime(t);
+    finalEl.textContent = t == null ? "time's up" : fmtTime(t);
+    finalEl.classList.toggle('timeup', t == null);
     finalEl.hidden = false;
     finalEl.classList.remove('on'); void finalEl.offsetWidth; finalEl.classList.add('on');
     finalTimer = setTimeout(hideFinal, 4000);
@@ -1346,7 +1374,7 @@
       else if (['ArrowLeft', 'KeyA'].includes(e.code)) { e.preventDefault(); stepZoom(-1); }
       return;
     }
-    if (paused) { if (e.code === 'Escape') { if (infoOpen()) hideInfo(); else toggleList(false); } return; }
+    if (paused) { if (e.code === 'Escape') { if (!techDoc.hidden) openTechDoc(false); else if (infoOpen()) hideInfo(); else toggleList(false); } return; }
     if (GAME_KEYS.includes(e.code)) e.preventDefault();
     keys[e.code] = true;
     if (e.repeat) return;
@@ -1585,7 +1613,8 @@
     else me.cling -= dt;
 
     tryGrab();
-    if (!busy && !racing() && warpTouched()) { startWarpIn(); return; }   // mid-race you run straight past it
+    if (!busy && !racing() && warpTouched()) { startWarpIn(); return; }
+    if (!busy && !racing() && capTouched()) { startCapOn(); return; }   // mid-race you run straight past it
 
     // jumping into a painting pulls you in (only while rising, so dropping past one while
     // hopping between islands doesn't send you into its game by accident)
@@ -1623,6 +1652,21 @@
     }
     isl.classList.remove('thud'); void isl.offsetWidth; isl.classList.add('thud');
     clearTimeout(isl._thud); isl._thud = setTimeout(() => isl.classList.remove('thud'), 360);
+  }
+  // running dust: soft puffs left behind his heels that drift back, rise and fade
+  function kickDust(k, skid) {
+    const back = skid ? me.face : -me.face;       // a skid sprays forward, ahead of the turn
+    const n = skid ? 2 : 1 + (k > 0.8 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const d = mk('i', 'dust run', root);
+      const sz = 5 + Math.random() * 4 * k;
+      d.style.width = d.style.height = sz.toFixed(1) + 'px';
+      d.style.left = (me.x + me.w / 2 + back * (me.w * 0.3) - sz / 2) + 'px';
+      d.style.top = (me.y + me.h - sz * 0.8) + 'px';
+      d.style.setProperty('--dx', (back * (10 + Math.random() * 14 * k)).toFixed(1) + 'px');
+      d.style.setProperty('--dy', (-(4 + Math.random() * 8 * k)).toFixed(1) + 'px');
+      setTimeout(() => d.remove(), 560);
+    }
   }
   function dust(x, y, n = 5) {
     for (let i = 0; i < n; i++) {
@@ -1700,9 +1744,39 @@
       aimEl.style.transform = `translate(${me.x + me.w / 2 - me.wall * 6}px, ${me.y + me.h * 0.4}px) scaleX(${-me.wall})`;
       aimLine.setAttribute('transform', `rotate(${-aimAngle()})`);
     }
+    // Running: little feet cycle under him (stride speed follows running speed), he bobs with each
+    // step and leans into the run, and the scarf's tail streams behind and flaps. In the air the feet
+    // tuck up and the tail trails.
+    const speedK = clamp(Math.abs(me.vx) / P.max, 0, 1);
+    const running = me.ground && !me.swing && !busy && Math.abs(me.vx) > 25;
+    if (running) {
+      const was = me.runPh || 0;
+      me.runPh = was + Math.abs(me.vx) * dt * 0.055;
+      // each footfall kicks a little puff of dust up behind him (only once he's really moving)
+      if (Math.floor(me.runPh / Math.PI) !== Math.floor(was / Math.PI) && speedK > 0.45) kickDust(speedK);
+    }
+    // turning around at speed skids: a spray of dust off the leading foot
+    if (me.ground && !me.swing && !busy && Math.abs(me.vx) > P.max * 0.5 && Math.sign(me.vx) !== me.face) {
+      me.skidT = (me.skidT || 0) - dt;
+      if (me.skidT <= 0) { me.skidT = 0.05; kickDust(0.8, true); }
+    }
+    const ph = me.runPh || 0, air = !me.ground && !me.swing && !isClinging;
+    const bob = running ? -Math.abs(Math.sin(ph)) * 3.5 * speedK : 0;
+    const lean = running ? me.face * 7 * speedK : 0;
+    if (me.feet) {
+      me.feet.forEach((ft, i) => {
+        const s = i ? Math.PI : 0;
+        const fx = running ? Math.sin(ph + s) * 5 * speedK : air ? (i ? 2 : -2) : 0;
+        const fy = running ? -Math.max(0, Math.cos(ph + s)) * 4.5 * speedK : air ? -4 : 0;
+        ft.style.transform = `translate(${fx.toFixed(1)}px, ${fy.toFixed(1)}px)`;
+      });
+      const flap = running ? -10 * speedK + Math.sin(ph * 2) * 14 * speedK
+        : air ? clamp(me.vy / P.fall, -1, 1) * -30 : Math.sin(performance.now() / 600) * 4;
+      me.tail.style.transform = `rotate(${flap.toFixed(1)}deg) scaleX(${(0.7 + 0.6 * Math.max(speedK, air ? 0.6 : 0)).toFixed(2)})`;
+    }
     const tilt = (me.swing ? -me.swing.th * 57.3 * 0.7   // lean along the vine
-      : (me.ground || isClinging) ? 0 : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin()) + warpSpin();
-    me.el.style.transform = `translate(${me.x}px, ${me.y}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
+      : (me.ground || isClinging) ? lean : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin()) + warpSpin();
+    me.el.style.transform = `translate(${me.x}px, ${(me.y + bob).toFixed(2)}px) rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
     if (dive || emerge) {
       // dive: zoom in on the painting, following the ninja as he goes over the lip.
@@ -2244,12 +2318,162 @@
     });
   }
 
+  // ---------- the technical rooms: put on the graduation cap ----------
+  // Each info room has a graduation cap floating near its front. Jump into it (or click it) and it
+  // flies onto the ninja's head and takes you to the project's technical room (#/p/<slug>/tech):
+  // a blueprint where the architecture is the level. Every part of the system is a box you can stand
+  // on, wired up with arrows showing what flows between them, followed by the key engineering
+  // decisions. He keeps the cap on in there. "tech doc" (top right) opens the same thing as a
+  // write-up to read. The content lives in tech.js.
+  const TECH = window.TECH || {};
+  const AG = { colW: 330, rowY: [0, 140, 280], w: 290, h: 64 };   // diagram grid: box spacing and size
+  const isTech = () => /^#\/p\/[\w-]+\/tech/.test(location.hash);
+  const nodeBox = (n) => ({ x: n.col * AG.colW, y: AG.rowY[n.row] || 0, w: AG.w, h: AG.h });
+  // where the line between two boxes leaves one box and enters the other
+  function edgeEnds(a, b) {
+    const ac = [a.x + a.w / 2, a.y + a.h / 2], bc = [b.x + b.w / 2, b.y + b.h / 2];
+    const dx = bc[0] - ac[0], dy = bc[1] - ac[1];
+    const t = (r) => Math.min(dx ? (r.w / 2 + 6) / Math.abs(dx) : 1e9, dy ? (r.h / 2 + 6) / Math.abs(dy) : 1e9);
+    const ta = t(a), tb = t(b);
+    return [ac[0] + dx * ta, ac[1] + dy * ta, bc[0] - dx * tb, bc[1] - dy * tb];
+  }
+  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // the architecture as SVG: arrows (and, for the tech doc, the boxes too)
+  function archSVG(T, color, withBoxes) {
+    const byId = {}; T.nodes.forEach(n => byId[n.id] = nodeBox(n));
+    const W = Math.max(...T.nodes.map(n => nodeBox(n).x + AG.w)), Ht = Math.max(...T.nodes.map(n => nodeBox(n).y + AG.h));
+    let s = `<svg class="arch" viewBox="-20 -30 ${W + 40} ${Ht + 60}" width="${W + 40}" height="${Ht + 60}" style="--c:${color}">
+      <defs><marker id="ah-${color.slice(1)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0 0 L10 5 L0 10z" fill="${color}"/></marker></defs>`;
+    for (const [f, to, label] of T.edges) {
+      const a = byId[f], b = byId[to];
+      if (!a || !b) continue;
+      const [x1, y1, x2, y2] = edgeEnds(a, b);
+      s += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="3" marker-end="url(#ah-${color.slice(1)})"/>`;
+      if (label) s += `<text class="edge-label" x="${((x1 + x2) / 2).toFixed(1)}" y="${((y1 + y2) / 2 - 7).toFixed(1)}" text-anchor="middle">${esc(label)}</text>`;
+    }
+    if (withBoxes) for (const n of T.nodes) {
+      const r = nodeBox(n);
+      s += `<g class="doc-box"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="8"/>
+        <text class="b-label" x="${r.x + 12}" y="${r.y + 26}">${esc(n.label)}</text>
+        <text class="b-sub" x="${r.x + 12}" y="${r.y + 47}">${esc(n.sub || '')}</text></g>`;
+    }
+    return s + '</svg>';
+  }
+
+  // the cap floating in an info room
+  function capPickup(p, x) {
+    if (!TECH[p.slug]) return;
+    const el = mk('div', 'cap-pickup', root);
+    el.style.left = x + 'px'; el.style.top = '596px';
+    el.innerHTML = capSVG() + '<span>tech ↑</span>';
+    el.title = 'Put on the cap: the technical version';
+    el.addEventListener('click', () => { if (!busy && !paused) startCapOn(); });
+    L.cap = { el, slug: p.slug };
+  }
+  function capSVG() {
+    return `<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">
+      <path class="board" d="M32 2 L62 14 L32 26 L2 14 Z"/>
+      <path class="crown" d="M14 19 V31 Q32 41 50 31 V19 L32 26 Z"/>
+      <path class="tassel" d="M32 14 L52 18 V32"/><circle class="tassel" cx="52" cy="34" r="3"/></svg>`;
+  }
+  function capTouched() {
+    const c = L.cap;
+    return c && c.w && me.x + me.w > c.x + 6 && me.x < c.x + c.w - 6 && me.y + me.h > c.y && me.y < c.y + c.h;
+  }
+  let capOn = null;
+  function startCapOn() {
+    if (!L.cap || capOn) return;
+    busy = true;
+    const c = L.cap, el = c.el;
+    capOn = true;
+    secret('cap');
+    // the cap flies onto his head, then off to the technical room
+    const dx = (me.x + me.w / 2 - 32) - c.x, dy = (me.y - 30) - c.y;
+    el.classList.add('flying');
+    el.style.transform = `translate(${dx}px, ${dy}px) scale(.55)`;
+    setTimeout(() => { el.style.visibility = 'hidden'; me.el.classList.add('capped'); squishJump(0.5); }, 450);
+    setTimeout(() => fade.classList.remove('off'), 650);
+    setTimeout(() => { capOn = null; location.hash = '#/p/' + c.slug + '/tech'; }, 1000);
+  }
+
+  // the technical room
+  function buildTech(p) {
+    const T = TECH[p.slug];
+    deco('blueprint', 0, 0, '', false);
+    door({ x: 40, label: '← info', go: () => { location.hash = '#/p/' + p.slug; } });
+    const spawnX = 150;
+    const tx = 240;
+    // front: the stack, the name, "under the hood", and a summary whose words climb like a ladder
+    const sum = text({ x: tx, bottom: 764, w: 620, size: 22, lh: 2.2, cls: 'para', text: T.summary });
+    const sub = text({ x: tx + 4, y: 0, size: 15, cls: 'mono tech-sub', text: 'under the hood  ·  tech doc ↗ top right' });
+    const title = text({ x: tx, y: 0, size: 92, cls: 'display', color: p.color, text: p.title });
+    L.jumpTo = { here: title.querySelector('.word') };   // the top-left title's project name teleports you onto it
+    sub.style.top = (sum.offsetTop - sub.offsetHeight - 10) + 'px';
+    title.style.top = (sub.offsetTop - title.offsetHeight + 4) + 'px';
+    const stack = text({ x: tx + 2, y: title.offsetTop - 30, size: 14, cls: 'mono', text: T.stack.join('  ·  ') });
+
+    // the architecture: boxes to stand on, arrows for what flows between them
+    const x0 = Math.max(right(sum), right(title), right(stack)) + 200, y0 = 380;
+    text({ x: x0, y: y0 - 70, size: 15, cls: 'mono ghost', solid: false, text: 'architecture  →  stand on the parts, follow the arrows' });
+    const svgWrap = mk('div', 'arch-wrap', root);
+    svgWrap.style.left = x0 + 'px'; svgWrap.style.top = y0 + 'px';
+    svgWrap.innerHTML = archSVG(T, p.color, false);
+    svgWrap.firstChild.style.margin = '-30px 0 0 -20px';
+    let end = x0;
+    for (const n of T.nodes) {
+      const r = nodeBox(n);
+      const b = mk('div', 'arch-box ledge', root);
+      Object.assign(b.style, { left: (x0 + r.x) + 'px', top: (y0 + r.y) + 'px', width: r.w + 'px', height: r.h + 'px' });
+      b.style.setProperty('--c', p.color);
+      mk('b', '', b).textContent = n.label;
+      mk('small', '', b).textContent = n.sub || '';
+      end = Math.max(end, x0 + r.x + r.w);
+    }
+
+    // the key decisions, one sign after another
+    let nx = end + 220;
+    text({ x: nx, y: 300, size: 15, cls: 'mono ghost', solid: false, text: 'key decisions →' });
+    T.notes.forEach((note, i) => {
+      const blk = text({ x: nx, bottom: i % 2 ? 690 : 764, w: 360, size: 20, lh: 2.15, cls: 'para tech-note', text: note });
+      nx = right(blk) + 140;
+    });
+    L.width = Math.max(nx + 200, 2400);
+    L.label = `${p.title}  ·  under the hood  ·  the door on the left goes back`;
+    return spawnX;
+  }
+
+  // the tech doc: the same architecture as a write-up to read (like the text view)
+  const techDoc = document.getElementById('techdoc'), techBtn = document.getElementById('tech-btn');
+  function openTechDoc(show) {
+    const p = currentProject(), T = p && TECH[p.slug];
+    if (show && !T) return;
+    if (show) {
+      document.getElementById('techdoc-body').innerHTML = `
+        <div class="td-kicker">${esc(p.title)} · under the hood</div>
+        <h1 style="color:${p.color}">${esc(p.title)}</h1>
+        <p class="td-summary">${esc(T.summary)}</p>
+        <div class="td-stack">${T.stack.map(s => `<span>${esc(s)}</span>`).join('')}</div>
+        <h2>Architecture</h2>
+        <div class="td-arch">${archSVG(T, p.color, true)}</div>
+        <h2>Key decisions</h2>
+        <ul class="td-notes">${T.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+    }
+    if (zoomOpen) closeZoom();
+    paused = show;
+    techDoc.hidden = !show;
+    for (const k in keys) keys[k] = false;
+    if (show) techDoc.scrollTop = 0;
+  }
+  techBtn.addEventListener('click', e => { e.currentTarget.blur(); openTechDoc(true); });
+  document.getElementById('techdoc-close').addEventListener('click', () => openTechDoc(false));
+
   // ---------- test hook ----------
   // Only with ?debug in the URL: lets an automated test hold keys and step the physics a fixed
   // number of frames, independent of the screen's refresh rate (or a hidden tab).
   if (/[?&]debug\b/.test(location.search)) {
     window.__pf = {
-      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; }, get swipe() { return swipe; },
+      me, keys, get L() { return L; }, get busy() { return busy; }, get emerge() { return emerge; }, get monkey() { return monkey; }, get fallG() { return fallG; }, get swipe() { return swipe; }, get race() { return race; }, startRace,
       tick(n = 1, dt = 1 / 60) {
         for (let i = 0; i < n; i++) {
           if (!paused && !busy) { step(dt / 2); step(dt / 2); }
