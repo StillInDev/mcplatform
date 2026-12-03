@@ -2007,6 +2007,14 @@
     // the camera: trails after the ninja (eases a share of the way toward him, a beat late), banks into
     // turns like a body leaning as it falls, and shudders a little with the speed
     follow: 0.5, followRate: 3, bank: 0.09, shake: 1.6,
+    // the camera rides above and behind the ninja, looking down the tunnel over the back of his head:
+    // he sits this share of the screen height below the middle, and the tunnel's heart stays centred
+    lift: 0.17,
+    // speed changes the perspective: the faster you fall (boost included), the closer the camera
+    // creeps in behind you while keeping you the same size, so the far end of the tunnel stretches
+    // away and everything near rushes past bigger. `dolly` is how far in it gets at full speed (a share
+    // of your depth), and the camera rises a little too (`liftMax`)
+    dolly: 0.38, liftMax: 0.24,
     tiers: [100, 280, 520, 850],         // score needed for launch 2, 3, 4 and 5
     // loose boulders drifting through the space between the walls: one every `rockGap` of depth
     // (closer together as it gets harder), sized r × 0.35–2, wandering at up to `rockDrift` px/s
@@ -2117,7 +2125,7 @@
     }
     fallStick.id = null;
     fallG = { t: 0, dist: 0, x: 0, y: 0, vx: 0, vy: 0, H: 600, waves: [], stars: [], gx: 0, gy: 0, crash: null, sy: 1,
-              boost: 0, bonus: 0, combo: 0, camx: 0, camy: 0, roll: 0, ringsHit: 0, pops: [], flashes: [] };
+              boost: 0, bonus: 0, combo: 0, camx: 0, camy: 0, roll: 0, persp: 0, ringsHit: 0, pops: [], flashes: [] };
     fallSize();
     const G = fallG;
     for (let i = 0; i < 160; i++) G.stars.push({ x: rand(-1.4, 1.4) * FG.W, y: rand(-1.4, 1.4) * G.H, z: rand(60, FG.far), c: Math.random() < 0.3 ? 1 : 0 });
@@ -2231,6 +2239,9 @@
     G.camx += (G.x * FG.follow - G.camx) * ease;
     G.camy += (G.y * FG.follow - G.camy) * ease;
     G.roll += (-G.vx / FG.max * FG.bank - G.roll) * Math.min(1, dt * 4);
+    // how fast it feels, 0 (the start) to 1 (top speed on a full boost), eased so the view breathes
+    const fast = clamp((speed - FG.speed0) / (FG.speedMax * (1 + FG.boostMax) - FG.speed0), 0, 1);
+    G.persp += (fast - G.persp) * Math.min(1, dt * 2.5);
   }
 
   function drawFall() {
@@ -2239,8 +2250,12 @@
     // speed shudder: a pixel or two of jitter, more as you go faster or boost
     const f = clamp(G.dist / FG.hardAt, 0, 1), jit = FG.shake * (0.4 + f + G.boost * 1.5);
     const camx = G.camx, camy = G.camy, cx = sw / 2 + rand(-jit, jit), cy = sh / 2 + rand(-jit, jit);
-    const k = (z) => base * FG.zn / z;
-    const P2 = (x, y, z) => [cx + (x - camx) * k(z), cy + (y - camy) * k(z)];
+    // the camera sits `pull` behind the ninja's depth (negative: it has crept in); the ninja always
+    // projects at `base`, so only how fast things grow and shrink with depth changes
+    const pull = -FG.dolly * FG.zn * G.persp;
+    const k = (z) => base * (FG.zn + pull) / Math.max(25, z + pull);
+    const lift = sh * lerp(FG.lift, FG.liftMax, G.persp) / base;   // the camera's height above the ninja, in tunnel units
+    const P2 = (x, y, z) => [cx + (x - camx) * k(z), cy + (y - camy + lift) * k(z)];
     // the deep tunnel: dark at its heart, blue-violet toward the edges
     const [vx, vy] = P2(0, 0, FG.far);
     const bg = c.createRadialGradient(vx, vy, 0, vx, vy, Math.max(sw, sh) * 0.85);
@@ -2253,7 +2268,7 @@
       const [x1, y1] = P2(s.x, s.y, s.z), [x0, y0] = P2(s.x, s.y, Math.min(FG.far, s.pz + 120 * (1 + G.boost * 2.5)));
       const a = Math.min(1, (1 - s.z / FG.far) * 1.3);
       c.strokeStyle = s.c ? `rgba(140, 220, 255, ${a})` : `rgba(255, 255, 255, ${a * 0.8})`;
-      c.lineWidth = Math.max(0.8, 2.2 * k(s.z) / base);
+      c.lineWidth = clamp(2.2 * k(s.z) / base, 0.8, 3.5);   // capped: with the camera in close, a star right by it would be a slab
       c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
     }
     // everything out there, far to near in one pass: the walls of shards with their gold ring, and
@@ -2290,8 +2305,8 @@
       c.globalAlpha = 1;
     };
     const things = [];
-    for (const w of G.waves) if (w.z >= 60) { things.push({ z: w.z, d: () => ring(w) }); for (const s of w.shards) things.push({ z: w.z, d: () => rock(s, w.z) }); }
-    for (const r of G.rocks) if (r.z >= 60) things.push({ z: r.z, d: () => rock(r, r.z) });
+    for (const w of G.waves) if (w.z + pull >= 60) { things.push({ z: w.z, d: () => ring(w) }); for (const s of w.shards) things.push({ z: w.z, d: () => rock(s, w.z) }); }
+    for (const r of G.rocks) if (r.z + pull >= 60) things.push({ z: r.z, d: () => rock(r, r.z) });
     things.sort((a, b) => b.z - a.z);
     for (const t of things) t.d();
     // the ninja, diving, seen from just behind: a black ball, with his scarf's two tails streaming
@@ -2301,28 +2316,47 @@
     const lean = clamp(G.vx / FG.max, -1, 1), climb = clamp(G.vy / FG.max, -1, 1);
     const R = 14 * u;
     c.save(); c.translate(nx, ny);
-    // the tails first, so the ball covers where they start (just inside its top edge); they only ever
-    // go up from there, never round below him
-    for (const [side, len, ph] of [[-1, 58, 0], [1, 46, 1.7]]) {
-      const L2 = len * u * (1 + G.boost * 0.4), w0 = 4.5 * u;
-      const pts = [];
-      for (let i = 0; i <= 10; i++) {
-        const q = i / 10;
-        const wave = Math.sin(G.t * 14 + ph - q * 5) * 6 * u * q;
-        pts.push([side * 4 * u + (-lean * 26 * u + side * 7 * u) * q + wave, -R * 0.6 - q * L2 + Math.max(0, climb) * 12 * u * q]);
-      }
-      c.beginPath();
-      pts.forEach(([x, y], i) => { const w = w0 * (1 - (i / 10) * 0.55); i ? c.lineTo(x - w, y) : c.moveTo(x - w, y); });
-      for (let i = pts.length - 1; i >= 0; i--) { const w = w0 * (1 - (i / 10) * 0.55); c.lineTo(pts[i][0] + w, pts[i][1]); }
-      c.closePath(); c.fillStyle = accent; c.fill();
-    }
-    // the ball: black, a light outline, and a soft sheen up top
+    // the ball, seen from above and behind: the back of his head, black, a light outline, and a
+    // soft sheen up top
     c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2);
     c.fillStyle = '#17140f'; c.fill();
-    c.strokeStyle = '#f2ede3'; c.lineWidth = 2.5; c.stroke();
     const hl = c.createRadialGradient(-R * 0.3, -R * 0.35, 0, -R * 0.3, -R * 0.35, R);
     hl.addColorStop(0, 'rgba(255,255,255,0.28)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = hl; c.fill();
+    // the scarf wrapped round him: a band curving across the ball (it follows the round of his head,
+    // so from up here it bows downward), clipped to the ball so it wraps out of sight at the sides
+    const knotY = -R * 0.12;
+    c.save(); c.clip();
+    c.strokeStyle = accent; c.lineWidth = R * 0.36;
+    c.beginPath(); c.ellipse(0, knotY - R * 0.55, R * 1.25, R * 0.55, 0, 0.05 * Math.PI, 0.95 * Math.PI); c.stroke();
+    c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 1.2;   // a crease along its lower edge
+    c.beginPath(); c.ellipse(0, knotY - R * 0.55, R * 1.25, R * 0.55 + R * 0.18, 0, 0.1 * Math.PI, 0.9 * Math.PI); c.stroke();
+    c.restore();
+    c.strokeStyle = '#f2ede3'; c.lineWidth = 2.5;
+    c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2); c.stroke();
+    // the two tails, tied at the knot on the back of his head and streaming up out of it in the wind,
+    // rippling, swinging away from the way he's moving; they only ever go up, never round below him
+    for (const [side, len, ph] of [[-1, 14, 0], [1, 10, 1.7]]) {
+      const L2 = len * u * (1 + G.boost * 0.4), w0 = 4.2 * u;
+      const pts = [];
+      for (let i = 0; i <= 12; i++) {
+        const q = i / 12;
+        const wave = Math.sin(G.t * 14 + ph - q * 5) * 6 * u * q;
+        // and they splay apart as they come toward us (perspective spreads them out)
+        pts.push([side * 2.5 * u + (-lean * 26 * u + side * 16 * u) * q + wave * (1 + q), knotY - q * (L2 + R) + Math.max(0, climb) * 12 * u * q]);
+      }
+      // pinched at the knot, then widening toward the tip: the wind blows the tails back toward the
+      // camera, so the further along they are, the nearer us they are and the bigger they look
+      const wAt = (i) => w0 * (0.7 + 1.1 * (i / 12));
+      c.beginPath();
+      pts.forEach(([x, y], i) => { i ? c.lineTo(x - wAt(i), y) : c.moveTo(x - wAt(i), y); });
+      for (let i = pts.length - 1; i >= 0; i--) c.lineTo(pts[i][0] + wAt(i), pts[i][1]);
+      c.closePath(); c.fillStyle = accent; c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.22)'; c.lineWidth = 1; c.stroke();
+    }
+    // the knot itself, where the band and the tails meet
+    c.fillStyle = accent; c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1.2;
+    c.beginPath(); c.ellipse(0, knotY, R * 0.3, R * 0.24, 0, 0, Math.PI * 2); c.fill(); c.stroke();
     c.restore();
     // a gold burst around you for each ring threaded, and the points floating up
     for (const q of G.flashes) {
