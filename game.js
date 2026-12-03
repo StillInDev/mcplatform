@@ -2293,47 +2293,35 @@
     for (const r of G.rocks) if (r.z >= 60) things.push({ z: r.z, d: () => rock(r, r.z) });
     things.sort((a, b) => b.z - a.z);
     for (const t of things) t.d();
-    // the ninja, diving: seen from just above and behind, lying flat (wide and low, arms and legs out
-    // like a skydiver), banking with his sideways speed, his scarf knotted at the neck and its two
-    // tails streaming out behind him in the wind, rippling, swinging away from the way he's moving
+    // the ninja, diving, seen from just behind: a black ball, with his scarf's two tails streaming
+    // up out of the top of it in the wind, rippling, and swinging away from the way he's moving
     const [nx, ny] = P2(G.x, G.y, FG.zn), u = base * 1.7;
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff4f2e';
     const lean = clamp(G.vx / FG.max, -1, 1), climb = clamp(G.vy / FG.max, -1, 1);
-    c.save(); c.translate(nx, ny); c.rotate(lean * 0.35);
-    c.scale(1 / Math.sqrt(G.sy), G.sy);
-    const bw = 40 * u, bh = 17 * u;
-    // scarf tails first (they're behind him): from the knot at the back of his neck, trailing up the
-    // screen and away from the turn, each a ribbon that ripples along its length
+    const R = 14 * u;
+    c.save(); c.translate(nx, ny);
+    // the tails first, so the ball covers where they start (just inside its top edge); they only ever
+    // go up from there, never round below him
     for (const [side, len, ph] of [[-1, 58, 0], [1, 46, 1.7]]) {
-      const L2 = len * u * (1 + G.boost * 0.4), w0 = 5.5 * u;
+      const L2 = len * u * (1 + G.boost * 0.4), w0 = 4.5 * u;
       const pts = [];
       for (let i = 0; i <= 10; i++) {
         const q = i / 10;
         const wave = Math.sin(G.t * 14 + ph - q * 5) * 6 * u * q;
-        pts.push([side * 4 * u + (-lean * 26 * u * q + side * 7 * u * q) + wave, -bh * 0.2 - q * L2 + climb * 16 * u * q]);
+        pts.push([side * 4 * u + (-lean * 26 * u + side * 7 * u) * q + wave, -R * 0.6 - q * L2 + Math.max(0, climb) * 12 * u * q]);
       }
       c.beginPath();
       pts.forEach(([x, y], i) => { const w = w0 * (1 - (i / 10) * 0.55); i ? c.lineTo(x - w, y) : c.moveTo(x - w, y); });
       for (let i = pts.length - 1; i >= 0; i--) { const w = w0 * (1 - (i / 10) * 0.55); c.lineTo(pts[i][0] + w, pts[i][1]); }
       c.closePath(); c.fillStyle = accent; c.fill();
-      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 1; c.stroke();
     }
-    // arms and legs spread out: little dark stubs at the four corners
-    c.fillStyle = '#17140f'; c.strokeStyle = '#f2ede3'; c.lineWidth = 2;
-    for (const [sx, sy, a] of [[-1, -1, -0.5], [1, -1, 0.5], [-1, 1, 0.35], [1, 1, -0.35]]) {
-      c.save(); c.translate(sx * bw * 0.42, sy * bh * 0.38); c.rotate(a + Math.sin(G.t * 9 + sx + sy) * 0.08);
-      c.beginPath(); c.roundRect(-5 * u + sx * 5 * u, -3.2 * u, 10 * u, 6.4 * u, 3.2 * u); c.fill(); c.stroke();
-      c.restore();
-    }
-    // the body, flat out: a wide, low capsule with a sheen along the top
-    c.beginPath(); c.roundRect(-bw / 2, -bh / 2, bw, bh, bh / 2); c.fill(); c.stroke();
-    const hl = c.createLinearGradient(0, -bh / 2, 0, bh / 2);
-    hl.addColorStop(0, 'rgba(255,255,255,0.3)'); hl.addColorStop(0.5, 'rgba(255,255,255,0)');
+    // the ball: black, a light outline, and a soft sheen up top
+    c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2);
+    c.fillStyle = '#17140f'; c.fill();
+    c.strokeStyle = '#f2ede3'; c.lineWidth = 2.5; c.stroke();
+    const hl = c.createRadialGradient(-R * 0.3, -R * 0.35, 0, -R * 0.3, -R * 0.35, R);
+    hl.addColorStop(0, 'rgba(255,255,255,0.28)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = hl; c.fill();
-    // the scarf round his neck (the end nearest us) and the knot the tails fly from
-    c.fillStyle = accent;
-    c.fillRect(-bw * 0.12, -bh / 2 - 1, bw * 0.24, bh + 2);
-    c.beginPath(); c.arc(0, -bh * 0.2, 4.5 * u, 0, Math.PI * 2); c.fill();
     c.restore();
     // a gold burst around you for each ring threaded, and the points floating up
     for (const q of G.flashes) {
