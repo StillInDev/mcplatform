@@ -1157,6 +1157,14 @@
     return best != null ? `recent: ${fmtTime(recent)}  ·  your best: ${fmtTime(best)}` : '';
   }
   const finalEl = document.getElementById('race-final');
+  // the clock while you race: top middle, counting up; the last 10 seconds before the limit turn it red
+  const clockEl = document.getElementById('race-clock');
+  function showClock(r) {
+    clockEl.hidden = !r;
+    if (!r) return;
+    clockEl.textContent = fmtTime(Math.min(r.t, RACE_LIMIT));
+    clockEl.classList.toggle('late', r.t >= RACE_LIMIT - 10);
+  }
   let finalTimer = 0;
   function startRace(id) {
     endRace();
@@ -1183,6 +1191,7 @@
     startEl.classList.add('relay-start');
     if (R.shift) islandRace(R.shift);
     hideFinal();
+    showClock(race);
   }
   function clearChecks(r) {
     if (r.made) {
@@ -1199,6 +1208,7 @@
       if (RACES[race.id].shift && L && L.bobs) islandRace(null);
     }
     race = null;
+    showClock(null);
   }
   function raceStep(dt) {
     const r = race;
@@ -1208,7 +1218,8 @@
       r.started = true;
     }
     r.t += dt;
-    if (r.t >= RACE_LIMIT) { timeUp(); return; }   // too slow: the race is called off, nothing saved
+    if (r.t >= RACE_LIMIT) { timeUp(); return; }
+    showClock(r);   // too slow: the race is called off, nothing saved
     if (r.next < r.checks.length) {
       if (me.on === r.checks[r.next]) {
         r.checks[r.next].el.classList.replace('next', 'done');
@@ -1224,6 +1235,7 @@
   function timeUp() {
     const r = race;
     r.finished = true;
+    showClock(null);
     r.startEl.classList.remove('relay-start');
     r.goalEl.classList.remove('relay-goal');
     if (RACES[r.id].bigFinish) showFinal(null);
@@ -1237,6 +1249,7 @@
   function finishRace() {
     const r = race;
     r.finished = true;
+    showClock(null);
     r.goalEl.classList.remove('relay-goal');
     const t = Math.round(r.t * 100) / 100, best = raceToday(r.id).best;
     try { localStorage.setItem(RACES[r.id].key, JSON.stringify({ day: today(), t: best == null ? t : Math.min(best, t), recent: t })); } catch (e) {}
