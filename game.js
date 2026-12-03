@@ -1748,10 +1748,8 @@
   const finalEl = document.getElementById('race-final');
   // the clock while you race: top middle, counting up; the last 10 seconds before the limit turn it red
   const clockEl = document.getElementById('race-clock');
-  const arrowsEl = document.getElementById('race-arrows');   // the island run's "this way →" chevrons
   function showClock(r) {
     clockEl.hidden = !r;
-    arrowsEl.hidden = !(r && r.id === 'chow');
     if (!r) return;
     clockEl.textContent = fmtTime(Math.min(r.t, RACE_LIMIT));
     clockEl.classList.toggle('late', r.t >= RACE_LIMIT - 10);
@@ -1778,13 +1776,27 @@
     }
     if (!checks.length) return;
     checks[0].el.classList.add('next');
-    race = { id, checks, made, next: 0, start, startEl, goal, goalEl, t: 0, started: false, finished: false };
+    race = { id, checks, made, next: 0, start, startEl, goal, goalEl, t: 0, started: false, finished: false, arrows: [] };
+    // the island run: a faint ››› in each gap (Chow → first island, island → island, and on past the
+    // last one), pointing the way; each fades once you've made the hop it points across
+    if (R.islands) race.arrows = checks.concat(null).map(() => { const a = mk('div', 'race-arrow', root); a.innerHTML = '<i></i><i></i><i></i>'; return a; });
+    placeArrows(race);
     startEl.classList.add('relay-start');
     if (R.shift) islandRace(R.shift);
     hideFinal();
     showClock(race);
   }
+  // keep each gap's arrow midway between the two platforms either side of it (the islands glide and bob)
+  function placeArrows(r) {
+    r.arrows.forEach((el, k) => {
+      const a = k ? r.checks[k - 1] : r.start, b = r.checks[k];
+      const x = b ? (a.x + a.w + b.x) / 2 : a.x + a.w + 110, y = (b ? Math.min(a.y, b.y) : a.y) - 44;
+      el.style.left = (x - 25) + 'px'; el.style.top = y + 'px';
+      el.classList.toggle('past', r.next > k);
+    });
+  }
   function clearChecks(r) {
+    (r.arrows || []).forEach(el => el.remove()); r.arrows = [];
     if (r.made) {
       platforms = platforms.filter(p => !r.checks.includes(p));
       r.checks.forEach(p => p.el.remove());
@@ -1804,6 +1816,7 @@
   function raceStep(dt) {
     const r = race;
     if (r.finished) return;
+    if (r.arrows.length) placeArrows(r);
     if (!r.started) {
       if (me.on === r.start) return;          // the clock waits until you leave the word
       r.started = true;
