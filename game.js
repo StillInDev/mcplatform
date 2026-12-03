@@ -212,7 +212,9 @@
     const sign = text({ x: endX, y: SIGN_Y, size: 44, cls: 'outline warp-sign', text: 'more soon.' });
     const vx = endX + sign.offsetWidth / 2, vy = SIGN_Y + sign.offsetHeight / 2;
     L.warp = { el: sign, vortex: deco('vortex', vx - 120, vy - 120, vortexSVG(), false) };
-    L.width = endX + 500;
+    // the attic's ladder, past "more soon", just before the world loops back round to the name
+    addLadder(endX + 560);
+    L.width = endX + 760;
     // notes on the floor, from the start: where to go, and how to reach me
     L.notes = [{ x: 40, text: 'keep walking  →' }];
     if (S.linkedin) L.notes.push({ x: 300, text: 'linkedin  ↗', href: S.linkedin });
@@ -253,6 +255,114 @@
     e.setAttribute('aria-hidden', 'true');
     return e;
   }
+  // ---------- settings (kept in the attic) and sound ----------
+  // Music, sound effects and screen shake, saved in this browser. Music starts off (it's a portfolio,
+  // nobody wants a surprise soundtrack); effects and shake start on.
+  const SET = { music: false, sfx: true, shake: true };
+  try { Object.assign(SET, JSON.parse(localStorage.getItem('pf-settings') || '{}')); } catch (e) {}
+  const saveSet = () => { try { localStorage.setItem('pf-settings', JSON.stringify(SET)); } catch (e) {} };
+
+  // Everything is made on the fly with WebAudio (no sound files): little blips, thuds and chimes for
+  // the effects, and a soft generated loop for the music. The audio only starts after you've pressed
+  // or tapped something (browsers insist), so it wakes up on the first key or tap.
+  const SND = (() => {
+    let ctx = null, master, fxBus, musicBus, noiseBuf, musicOn = false, timer = null, next = 0, step = 0;
+    function ensure() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        ctx = new AC();
+        master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
+        fxBus = ctx.createGain(); fxBus.gain.value = 0.9; fxBus.connect(master);
+        musicBus = ctx.createGain(); musicBus.gain.value = 0.55; musicBus.connect(master);
+        noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
+        const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (ctx.state === 'suspended') ctx.resume();
+      return true;
+    }
+    // one note: a waveform gliding from f to f2, a quick attack, an exponential fade
+    function tone(f, dur, type, vol, f2, at = 0, bus = fxBus) {
+      const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t);
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(bus); o.start(t); o.stop(t + dur + 0.02);
+    }
+    // a burst of filtered noise: thuds, whooshes, the crash
+    function noise(dur, vol, freq, freq2, at = 0, q = 0.8) {
+      const t = ctx.currentTime + at, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = q;
+      f.frequency.setValueAtTime(freq, t); if (freq2) f.frequency.exponentialRampToValueAtTime(freq2, t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f); f.connect(g); g.connect(fxBus); src.start(t); src.stop(t + dur + 0.02);
+    }
+    const FX = {
+      jump: (k = 1) => tone(300 + 90 * k, 0.13, 'square', 0.035, 620 + 160 * k),
+      land: (k = 1) => noise(0.09 + 0.06 * k, 0.12 * Math.max(0.25, k), 260, 90),
+      ring: (n = 1) => { const b = 660 * Math.pow(1.06, Math.min(5, n)); tone(b, 0.14, 'triangle', 0.09); tone(b * 1.5, 0.22, 'triangle', 0.08, null, 0.07); },
+      hit: () => { noise(0.45, 0.35, 1400, 120, 0, 0.6); tone(240, 0.5, 'sawtooth', 0.05, 50); },
+      dive: () => { noise(0.5, 0.18, 300, 2400, 0, 1.2); tone(520, 0.4, 'sine', 0.05, 180); },
+      warp: () => { noise(0.9, 0.16, 200, 3000, 0, 2); tone(180, 0.9, 'triangle', 0.05, 900); },
+      tp: () => { tone(700, 0.08, 'sine', 0.06, 1400); tone(1400, 0.12, 'sine', 0.05, 2100, 0.06); },
+      click: () => tone(1100, 0.035, 'square', 0.025),
+      tick: () => tone(1600, 0.03, 'triangle', 0.03),
+      creak: () => { tone(130, 0.35, 'sawtooth', 0.025, 95); tone(150, 0.3, 'sawtooth', 0.02, 110, 0.32); noise(0.25, 0.05, 500, 300, 0.1); },
+      toggle: (on) => tone(on ? 520 : 400, 0.09, 'triangle', 0.07, on ? 880 : 260),
+    };
+    // the music: a gentle loop round C, A minor, F and G: a soft bass on the beat and a triangle
+    // arpeggio in eighth notes that wanders a little each time round (so it doesn't drill into you)
+    const CHORDS = [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]];
+    const ARP = [1, 2, 3, 2, 1, 3, 2, 3];
+    const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+    const EIGHTH = 60 / 92 / 2;
+    function schedule() {
+      while (next < ctx.currentTime + 0.25) {
+        const bar = Math.floor(step / 8) % CHORDS.length, i = step % 8, ch = CHORDS[bar], at = next - ctx.currentTime;
+        if (i === 0 || i === 4) tone(hz(ch[0]), EIGHTH * 3.6, 'sine', 0.09, null, at, musicBus);
+        let m = ch[ARP[i]] + (i >= 4 && Math.random() < 0.35 ? 12 : 0);
+        if (Math.random() < 0.12) m = ch[1 + Math.floor(Math.random() * 3)] + 12;   // a little variation
+        tone(hz(m), EIGHTH * 1.7, 'triangle', 0.045, null, at, musicBus);
+        next += EIGHTH; step++;
+      }
+    }
+    function music(on) {
+      if (on === musicOn) return;
+      if (on) {
+        if (!ensure()) return;
+        musicOn = true; next = ctx.currentTime + 0.05; step = 0;
+        musicBus.gain.cancelScheduledValues(ctx.currentTime);
+        musicBus.gain.setValueAtTime(0.0001, ctx.currentTime); musicBus.gain.exponentialRampToValueAtTime(0.55, ctx.currentTime + 1.2);
+        timer = setInterval(schedule, 60); schedule();
+      } else {
+        musicOn = false; clearInterval(timer); timer = null;
+        if (ctx) { musicBus.gain.cancelScheduledValues(ctx.currentTime); musicBus.gain.setValueAtTime(musicBus.gain.value, ctx.currentTime); musicBus.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.3); }
+      }
+    }
+    return {
+      fx(name, arg) { if (!SET.sfx || !FX[name] || !ensure()) return; try { FX[name](arg); } catch (e) {} },
+      music,
+      wake() { if (SET.music) music(true); else if (ctx || SET.sfx) ensure(); },
+    };
+  })();
+  // the first key or tap anywhere wakes the audio (and the music, if it's switched on)
+  const wakeAudio = () => { SND.wake(); removeEventListener('pointerdown', wakeAudio, true); removeEventListener('keydown', wakeAudio, true); };
+  addEventListener('pointerdown', wakeAudio, true); addEventListener('keydown', wakeAudio, true);
+
+  // screen shake: a short jolt of the whole view on hard landings and impacts (off in the attic → none)
+  let shakeAmp = 0, shakeEnd = 0, shakeLen = 1;
+  function shake(px, sec) {
+    if (!SET.shake) return;
+    shakeAmp = Math.max(px, performance.now() < shakeEnd ? shakeAmp : 0); shakeLen = sec * 1000; shakeEnd = performance.now() + shakeLen;
+  }
+  function shakeOff() {
+    const left = shakeEnd - performance.now();
+    if (left <= 0 || !SET.shake) return [0, 0];
+    const a = shakeAmp * left / shakeLen;
+    return [(Math.random() * 2 - 1) * a, (Math.random() * 2 - 1) * a];
+  }
+
   const rnd = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return s - Math.floor(s); };   // steady per-index noise
 
   // the ninja's jelly body: spring stiffness and damping for squash & stretch, and the squat shape
@@ -260,6 +370,7 @@
   // Takeoff: start squashed with the body already springing upward, so the spring overshoots into a
   // tall stretch and wobbles out: a crouch-and-spring read with no delay on the jump itself.
   function squishJump(power = 1) {
+    SND.fx('jump', power);
     me.sx = 1 + 0.3 * power; me.sy = 1 - 0.3 * power;
     me.svx = -9 * power; me.svy = 13 * power;
     me.landHold = 0;
@@ -267,6 +378,8 @@
   // Landing: squash flat by how hard you hit (k 0..1), hold it a moment on big landings, then the
   // spring bounces you back up with a jiggle.
   function squishLand(k) {
+    SND.fx('land', k);
+    if (k >= 0.8) shake(3 + 4 * (k - 0.8) * 5, 0.18);
     me.sx = 1 + 0.5 * k; me.sy = 1 - 0.42 * k;
     me.svx = 0; me.svy = 0;
     me.landHold = 0.07 * k; me.landX = me.sx; me.landY = me.sy;
@@ -991,7 +1104,8 @@
     dive = null; leaving = false;
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
-    L = { doors: [], art: new Map(), vines: [], bobs: [], width: 2000, near: null, label: '' };
+    L = { doors: [], art: new Map(), vines: [], bobs: [], width: 2000, near: null, label: '', attic: null };
+    climb = null; if (atticOpen) showAttic(false);
     me.swing = null; me.vineCd = 0; emerge = null; warpIn = null; warpOut = null; portalOut = null;
     endRace();
 
@@ -999,6 +1113,7 @@
     const spawn = p ? (tech ? buildTech(p) : buildRoom(p)) : buildHub();
     L.width = Math.max(L.width, 2400);
     root.style.width = L.width + 'px';
+    if (!L.attic) addLadder(L.width - 150);   // every room has one too, at its far end
 
     const g = mk('div', 'ground', root);
     g.style.left = '0'; g.style.width = L.width + 'px';
@@ -1053,15 +1168,9 @@
       <g class="needle"><line x1="0" y1="0" x2="${R + 8}" y2="0"/><circle cx="${R + 8}" cy="0" r="4"/></g></svg>`;
     aimLine = aimEl.querySelector('.needle');
 
-    // the top-left title: click either part to teleport the character there
-    hudTitle.innerHTML = '';
-    const tpName = mk('button', 'hud-jump', hudTitle); tpName.type = 'button'; tpName.textContent = S.name;
-    tpName.title = 'teleport to ' + S.name;
-    hudTitle.append(' / ');
-    const s = mk('button', 'hud-jump here', hudTitle); s.type = 'button'; s.textContent = p ? p.title.toLowerCase() + (tech ? ' / tech' : '') : 'projects';
-    s.title = 'teleport to ' + (p ? p.title : 'projects');
-    tpName.addEventListener('click', e => { e.currentTarget.blur(); jumpTo('name'); });
-    s.addEventListener('click', e => { e.currentTarget.blur(); jumpTo('here'); });
+    // the top-left: a "Max Chow" button that opens the map (a little tree of places to teleport to),
+    // and in a project room, the room's name (click it to teleport onto its title)
+    buildTree(p, tech);
     techBtn.hidden = !tech;
     if (!techDoc.hidden && !tech) openTechDoc(false);
     document.title = p ? `${p.title} · ${S.name}` : `${S.name} · projects`;
@@ -1113,19 +1222,213 @@
   let pendingJump = null;
   function jumpTo(which) {
     if (busy || paused || dive || emerge || warpIn || fallG) return;
-    if (which === 'name' && currentProject()) { pendingJump = 'name'; location.hash = '#/'; return; }
-    const el = L.jumpTo && L.jumpTo[which];
-    const plat = el && platforms.find(q => q.el === el);
-    if (!plat) return;
+    // the hub's places, asked for from a project room: back to the hub first, then teleport
+    if (['name', 'projects', 'soon'].includes(which) && currentProject()) { pendingJump = which; location.hash = '#/'; return; }
+    if (which === 'projects') which = 'here';   // in the hub, "here" is the "projects →" sign
+    let tx, ty, plat = null;
+    if (which === 'soon') {   // "more soon": on the floor right under the sign (walking under it is safe)
+      const w = L.warp; if (!w) return;
+      tx = w.x + w.w / 2 - me.w / 2; ty = GROUND - me.h;
+    } else {
+      const el = L.jumpTo && L.jumpTo[which];
+      plat = el && platforms.find(q => q.el === el);
+      if (!plat) return;
+      tx = plat.x + plat.w / 2 - me.w / 2; ty = plat.y - me.h;
+    }
     if (racing()) endRace();
     dust(me.x + me.w / 2, me.y + me.h, 9);   // gone from here...
-    Object.assign(me, { x: plat.x + plat.w / 2 - me.w / 2, y: plat.y - me.h, vx: 0, vy: 0, ground: true, on: plat,
+    Object.assign(me, { x: tx, y: ty, vx: 0, vy: 0, ground: true, on: plat,
                         swing: null, cling: 0, wall: 0, lock: 0, wj: false, sprint: 0, drop: 0, coyote: P.coyote, airJumps: P.airJumps, plunge: null, plungeRefilled: false, pa: 0, roll: null, flop: null, tumble: null });
     me.sx = 0.4; me.sy = 1.6;
     dust(me.x + me.w / 2, me.y + me.h, 9);   // ...and here
+    SND.fx('tp');
     me.el.classList.remove('teleport'); void me.el.offsetWidth; me.el.classList.add('teleport');
     clearTimeout(me.tpTimer); me.tpTimer = setTimeout(() => me.el.classList.remove('teleport'), 500);
     cam = camTarget();
+  }
+
+  // ---------- the map: "Max Chow" in the top-left opens a tree of places ----------
+  //   Max Chow ─┬─ projects
+  //             ├─ settings     (the attic)
+  //             └─ more soon    (purple: the warp)
+  // Click "Max Chow" to open it, click a place to teleport there. Smash "Max Chow" (keep clicking)
+  // and the highlight steps projects → settings → projects…; stop and, a moment later, you go to the
+  // highlighted one. Nothing teleports until the tree has finished unfolding.
+  const TREE = { open: false, readyAt: 0, hi: -1, timer: null, root: null, el: null, nodes: {} };
+  const TREE_ITEMS = [['projects', 'projects'], ['settings', 'settings'], ['soon', 'more soon']];
+  const TREE_CYCLE = ['projects', 'settings'];
+  const TREE_UNFOLD = 420;   // ms for the tree to finish opening
+  function buildTree(p, tech) {
+    hudTitle.innerHTML = '';
+    clearTimeout(TREE.timer);
+    Object.assign(TREE, { open: false, hi: -1, nodes: {} });
+    const wrap = mk('div', 'hud-map', hudTitle);
+    const root = mk('button', 'hud-root', wrap); root.type = 'button'; root.textContent = S.name;
+    root.setAttribute('aria-expanded', 'false'); root.title = 'the map: places to go';
+    const tree = mk('div', 'hud-tree', wrap); tree.setAttribute('role', 'menu');
+    TREE_ITEMS.forEach(([key, label], i) => {
+      const b = mk('button', 'hud-node ' + key, tree); b.type = 'button'; b.textContent = label;
+      b.style.setProperty('--i', i); b.setAttribute('role', 'menuitem'); b.tabIndex = -1;
+      b.addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); if (performance.now() >= TREE.readyAt) treeGo(key); });
+      TREE.nodes[key] = b;
+    });
+    root.addEventListener('click', e => {
+      e.stopPropagation(); e.currentTarget.blur();
+      if (!TREE.open) { treeOpen(true); return; }
+      // smashing it: step the highlight, and go there once you stop
+      TREE.hi = (TREE.hi + 1) % TREE_CYCLE.length;
+      treeMark();
+      SND.fx('tick');
+      clearTimeout(TREE.timer);
+      TREE.timer = setTimeout(() => treeGo(TREE_CYCLE[TREE.hi]), 850);
+    });
+    Object.assign(TREE, { root, el: tree });
+    if (p) {   // in a room: its name after a slash, which teleports you onto the room's title
+      wrap.append(' / ');
+      const here = mk('button', 'hud-jump here', wrap); here.type = 'button';
+      here.textContent = p.title.toLowerCase() + (tech ? ' / tech' : '');
+      here.title = 'teleport to ' + p.title;
+      here.addEventListener('click', e => { e.currentTarget.blur(); treeOpen(false); jumpTo('here'); });
+    }
+  }
+  function treeMark() {
+    for (const [k, b] of Object.entries(TREE.nodes)) b.classList.toggle('hi', TREE.hi >= 0 && TREE_CYCLE[TREE.hi] === k);
+  }
+  function treeOpen(on) {
+    if (!TREE.root || on === TREE.open) return;
+    TREE.open = on; clearTimeout(TREE.timer);
+    TREE.hi = -1; treeMark();
+    TREE.root.setAttribute('aria-expanded', String(on));
+    TREE.root.parentNode.classList.toggle('open', on);
+    for (const b of Object.values(TREE.nodes)) b.tabIndex = on ? 0 : -1;
+    if (on) { TREE.readyAt = performance.now() + TREE_UNFOLD; SND.fx('click'); }
+  }
+  // go to a place (waiting for the tree to finish unfolding first, if it hasn't yet)
+  function treeGo(key) {
+    const wait = TREE.readyAt - performance.now();
+    if (wait > 0) { clearTimeout(TREE.timer); TREE.timer = setTimeout(() => treeGo(key), wait + 10); return; }
+    treeOpen(false);
+    if (key === 'settings') openAtticFromMap();
+    else jumpTo(key);
+  }
+  // a click anywhere else folds it back up
+  addEventListener('pointerdown', e => { if (TREE.open && !e.target.closest('.hud-map')) treeOpen(false); }, true);
+
+  // ---------- the attic: settings, up a ladder ----------
+  // A ladder hangs from a hatch in the ceiling: in the hub past "more soon" (just before the world
+  // loops back to the name), and at the far end of every room. Jump up and touch it and you grab on;
+  // the ladder is hauled up through the hatch with you on it, into the attic, where the settings are
+  // big buttons on the wall next to you. "climb down" (or Esc) lowers you back down.
+  const LADDER = { w: 46, bottom: 664, up: 1.0, down: 0.7 };   // bottom: you have to jump to reach it
+  let atticOpen = false, climb = null;
+  function addLadder(x) {
+    const hatch = mk('div', 'hatch', root); hatch.style.left = (x - 14) + 'px';
+    const el = mk('div', 'ladder', root); el.style.left = x + 'px'; el.style.height = LADDER.bottom + 'px';
+    const rails = mk('div', 'rails', el);
+    const tag = mk('span', 'ladder-tag', root); tag.textContent = 'settings ↑';   // beside its bottom rung
+    tag.style.left = (x + LADDER.w + 8) + 'px'; tag.style.top = (LADDER.bottom - 18) + 'px';
+    el.setAttribute('aria-hidden', 'true'); hatch.setAttribute('aria-hidden', 'true');
+    L.attic = { x, el, rails, tag };
+  }
+  function ladderTouched() {
+    const a = L.attic;
+    const on = a && !climb && me.x + me.w > a.x + 6 && me.x < a.x + LADDER.w - 6 && me.y < LADDER.bottom - 6 && me.y + me.h > 0;
+    // just climbed down: it only grabs you again once you've let go of it and come back
+    if (a && a.away) { if (!on) a.away = false; return false; }
+    return on;
+  }
+  // grab on: the ladder (and you) go up through the hatch
+  function startClimb(fromMap) {
+    const a = L.attic; if (!a) return;
+    if (racing()) endRace();
+    busy = true;
+    climb = { dir: 1, t: fromMap ? LADDER.up : 0, y0: fromMap ? LADDER.bottom - me.h - 30 : Math.min(me.y, LADDER.bottom - me.h - 8) };
+    Object.assign(me, { x: a.x + LADDER.w / 2 - me.w / 2, vx: 0, vy: 0, ground: false, on: null, swing: null, cling: 0, wall: 0, roll: null, flop: null, tumble: null, plunge: null });
+    me.sx = 0.8; me.sy = 1.2;
+    if (!fromMap) SND.fx('creak');
+    updateClimb(0);
+  }
+  function updateClimb(dt) {
+    const a = L.attic, c = climb, dur = c.dir > 0 ? LADDER.up : LADDER.down;
+    c.t = Math.min(dur, c.t + dt);
+    const q = c.t / dur, e = q < 0.5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2;
+    const k = c.dir > 0 ? e : 1 - e;                       // 0: hanging down, 1: hauled up into the attic
+    const lift = k * (LADDER.bottom + 60);
+    a.rails.style.transform = `translateY(${-lift}px)`;
+    a.tag.style.opacity = String(1 - k);
+    me.x = a.x + LADDER.w / 2 - me.w / 2;
+    me.y = c.y0 - lift;
+    me.el.style.opacity = me.y + me.h < 6 ? '0' : '1';   // through the hatch, out of sight
+    if (c.t < dur) return;
+    if (c.dir > 0) { climb = { ...c, done: true }; showAttic(true); }
+    else {   // back down: let go at the bottom and drop to the floor
+      climb = null; busy = false; me.el.style.opacity = '1'; a.away = true;
+      me.vy = 0; me.ground = false; me.y = c.y0;
+    }
+  }
+  const atticEl = mk('div', '', document.body); atticEl.id = 'attic'; atticEl.hidden = true;
+  atticEl.setAttribute('role', 'dialog'); atticEl.setAttribute('aria-label', 'Settings (the attic)');
+  atticEl.innerHTML = `
+    <div class="attic-slope l"></div><div class="attic-slope r"></div>
+    <div class="attic-window"><i></i></div>
+    <div class="attic-floor"></div>
+    <div class="attic-hole"><div class="attic-ladder-top"></div></div>
+    <div class="attic-board">
+      <h2>the attic <small>settings</small></h2>
+      <div class="attic-buttons">
+        <button type="button" data-set="music"><span class="lamp"></span><span class="nm">music</span><span class="st"></span></button>
+        <button type="button" data-set="sfx"><span class="lamp"></span><span class="nm">sound effects</span><span class="st"></span></button>
+        <button type="button" data-set="shake"><span class="lamp"></span><span class="nm">screen shake</span><span class="st"></span></button>
+      </div>
+      <p class="attic-more">more switches up here soon.</p>
+    </div>
+    <div class="attic-ninja"><div class="foot a"></div><div class="foot b"></div><div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div></div>
+    <button type="button" class="attic-down">climb down ↓</button>`;
+  const atticBtns = [...atticEl.querySelectorAll('[data-set]')];
+  function atticPaint() {
+    for (const b of atticBtns) {
+      const on = !!SET[b.dataset.set];
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+      b.querySelector('.st').textContent = on ? 'on' : 'off';
+    }
+  }
+  atticBtns.forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.set;
+    SET[k] = !SET[k]; saveSet(); atticPaint();
+    if (k === 'music') SND.music(SET.music);
+    if (k === 'sfx' && SET.sfx) SND.fx('toggle', true);
+    else if (k !== 'sfx') SND.fx('toggle', SET[k]);
+    if (k === 'shake' && SET.shake) { shakeEl(atticEl); }
+    b.classList.remove('pressed'); void b.offsetWidth; b.classList.add('pressed');
+  }));
+  // the attic's own little jolt when you switch shake back on, so you can feel it
+  function shakeEl(el) { el.classList.remove('jolt'); void el.offsetWidth; el.classList.add('jolt'); }
+  atticEl.querySelector('.attic-down').addEventListener('click', () => closeAttic());
+  function showAttic(on) {
+    atticOpen = on;
+    atticPaint();
+    document.body.classList.toggle('in-attic', on);
+    if (on) {
+      atticEl.hidden = false;
+      requestAnimationFrame(() => atticEl.classList.add('shown'));
+      setTimeout(() => { const b = atticBtns[0]; if (b && atticOpen) b.focus({ preventScroll: true }); }, 350);
+    } else {
+      atticEl.classList.remove('shown');
+      setTimeout(() => { if (!atticOpen) atticEl.hidden = true; }, 320);
+    }
+  }
+  function closeAttic() {
+    if (!atticOpen) return;
+    showAttic(false);
+    SND.fx('creak');
+    if (climb) { climb = { dir: -1, t: 0, y0: climb.y0 }; }
+    else busy = false;
+  }
+  // from the map: straight up into the attic of wherever you are (the ladder's already hauled up)
+  function openAtticFromMap() {
+    if (busy || paused || dive || emerge || warpIn || fallG || !L.attic) return;
+    SND.fx('tp');
+    startClimb(true);
   }
 
   // Work out where every word/image sits in world coordinates.
@@ -1152,6 +1455,7 @@
   function startDive(h) {
     if (busy) return;
     busy = true;
+    SND.fx('dive');
     lastSlug = h.slug;
     // so Back from a live game returns you here, coming back out of this painting
     try { sessionStorage.setItem('lastSlug', h.slug); sessionStorage.setItem('emerge', h.slug); } catch (e) {}
@@ -1588,6 +1892,8 @@
 
   addEventListener('keydown', e => {
     if (!L) return;   // a key pressed before the first level has loaded
+    if (TREE.open && e.code === 'Escape') { treeOpen(false); return; }
+    if (atticOpen) { if (e.code === 'Escape' || e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); closeAttic(); } return; }
     if (fallG) {   // falling: arrows steer, Esc leaves
       if (e.code === 'Escape') leaveFall();
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
@@ -1883,6 +2189,7 @@
 
     tryGrab();
     if (!busy && !racing() && warpTouched()) { startWarpIn(); return; }
+    if (!busy && !racing() && ladderTouched()) { startClimb(false); return; }
     if (!busy && !racing() && capTouched()) { startCapOn(); return; }   // mid-race you run straight past it
 
     // jumping into a painting pulls you in (only while rising, so dropping past one while
@@ -1998,6 +2305,7 @@
     if (!paused && !busy && race) raceStep(dt);
     if (dive) updateDive(dt);
     if (emerge) updateEmerge(dt);
+    if (climb && !climb.done) updateClimb(dt);
     if (L.vines.length) updateVines(dt, now / 1000);
 
     // which door are we in front of? Standing at it, or anywhere in front of it in mid-air (then ↑
@@ -2104,7 +2412,8 @@
       world.style.transform = `translate(${tx}px, ${ty}px) scale(${vs})`;
     } else {
       cam += (camTarget() - cam) * Math.min(1, dt * 6);
-      world.style.transform = `translate(${-cam * scale}px, ${offY}px) scale(${scale})`;
+      const [shx, shy] = shakeOff();
+      world.style.transform = `translate(${-cam * scale + shx}px, ${offY + shy}px) scale(${scale})`;
     }
 
     requestAnimationFrame(frame);
@@ -2306,6 +2615,7 @@
   const warpSpin = () => warpIn ? 900 * ease(Math.min(1, warpIn.t / 0.7))
     : warpOut ? -900 * (1 - ease(Math.min(1, warpOut.t / 0.85))) : 0;
   function startWarpIn() {
+    SND.fx('warp');
     secret('warp');
     busy = true;
     const w = L.warp;
@@ -2467,14 +2777,14 @@
       for (const s of w.shards) s.rot += s.spin * dt;
       if (before > FG.zn && w.z <= FG.zn) {        // the wall reaches the ninja: did he find the gap?
         for (const s of w.shards) {
-          if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s, z: w.z }; break; }
+          if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s, z: w.z }; SND.fx('hit'); break; }
         }
         // threaded the gold ring? speed burst, points, and the combo climbs; missing it resets the combo
         if (!G.crash && inRing(w, G)) {
           G.combo = Math.min(FG.comboMax, G.combo + 1);
           if (G.combo === FG.comboMax) secret('combo');
           const pts = FG.ringBonus * G.combo;
-          G.bonus += pts; G.ringsHit++;
+          G.bonus += pts; G.ringsHit++; SND.fx('ring', G.combo);
           G.boost = Math.min(FG.boostMax, G.boost + FG.ringBoost);
           G.pops.push({ t: 0, text: '+' + pts + (G.combo > 1 ? '  ×' + G.combo : '') });
           G.flashes.push({ t: 0 });
@@ -2489,7 +2799,7 @@
       r.x += r.vx * dt; r.y += r.vy * dt;
       if (Math.abs(r.x) > bxR) { r.x = Math.sign(r.x) * bxR; r.vx *= -1; }
       if (Math.abs(r.y) > byR) { r.y = Math.sign(r.y) * byR; r.vy *= -1; }
-      if (!G.crash && before > FG.zn && r.z <= FG.zn && Math.hypot(r.x - G.x, r.y - G.y) < r.r * 0.72 + FG.ninjaR) G.crash = { t: 0, p: r.p, s: r, z: r.z };
+      if (!G.crash && before > FG.zn && r.z <= FG.zn && Math.hypot(r.x - G.x, r.y - G.y) < r.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: r.p, s: r, z: r.z }; SND.fx('hit'); }
     }
     G.rocks = G.rocks.filter(r => r.z > 40);
     G.rockAt -= dz;
@@ -2510,7 +2820,7 @@
     const G = fallG, c = fctx, sw = innerWidth, sh = innerHeight, base = sw / FG.W * FG.view;
     c.setTransform(fdpr, 0, 0, fdpr, 0, 0);
     // speed shudder: a pixel or two of jitter, more as you go faster or boost
-    const f = clamp(G.dist / FG.hardAt, 0, 1), jit = FG.shake * (0.4 + f + G.boost * 1.5);
+    const f = clamp(G.dist / FG.hardAt, 0, 1), jit = SET.shake ? FG.shake * (0.4 + f + G.boost * 1.5) : 0;
     const camx = G.camx, camy = G.camy, cx = sw / 2 + rand(-jit, jit), cy = sh / 2 + rand(-jit, jit);
     // the camera sits `pull` behind the ninja's depth (negative: it has crept in); the ninja always
     // projects at `base`, so only how fast things grow and shrink with depth changes

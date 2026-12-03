@@ -694,3 +694,146 @@ html, body {
   30% { transform: translate(calc(var(--dx) * .35), -110px) rotate(calc(var(--r) * .3)); }
   100% { transform: translate(var(--dx), 900px) rotate(var(--r)); }
 }
+
+/* ---------- the map: "Max Chow" opens a little tree of places (top-left) ---------- */
+#hud .hud-map { position: relative; display: inline-flex; align-items: center; gap: 0 4px; pointer-events: auto; }
+#hud .hud-root { position: relative; z-index: 2; }
+#hud .hud-map.open .hud-root { background: var(--ink); color: var(--paper); }
+/* the tree hangs under the button: a trunk line down from it, a branch out to each place */
+#hud .hud-tree {
+  position: absolute; left: 18px; top: calc(100% + 4px);
+  display: grid; gap: 6px; padding: 8px 0 0 18px;
+  pointer-events: none;
+}
+#hud .hud-tree::before {   /* the trunk: grows down from the button */
+  content: ""; position: absolute; left: 0; top: 0; width: 2px; bottom: 15px;
+  background: var(--ink); transform: scaleY(0); transform-origin: top; transition: transform .22s ease-out;
+}
+#hud .hud-map.open .hud-tree { pointer-events: auto; }
+#hud .hud-map.open .hud-tree::before { transform: scaleY(1); }
+#hud .hud-tree .hud-node {
+  position: relative; justify-self: start;
+  font: inherit; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--ink);
+  padding: 4px 10px; cursor: pointer; white-space: nowrap;
+  opacity: 0; transform: translateX(-10px); visibility: hidden;
+  transition: opacity .16s, transform .16s, visibility 0s .16s, background .1s, color .1s;
+}
+#hud .hud-tree .hud-node::before {   /* the branch from the trunk */
+  content: ""; position: absolute; right: 100%; top: 50%; width: 18px; height: 2px; margin-right: 2px; background: var(--ink);
+}
+#hud .hud-map.open .hud-node {
+  opacity: 1; transform: none; visibility: visible;
+  transition: opacity .18s calc(.1s + var(--i) * .09s), transform .2s calc(.1s + var(--i) * .09s), visibility 0s, background .1s, color .1s;
+}
+#hud .hud-tree .hud-node:hover, #hud .hud-tree .hud-node:focus-visible { background: var(--ink); color: var(--paper); outline: none; }
+#hud .hud-tree .hud-node.hi { background: var(--accent); color: var(--paper); border-color: var(--ink); transform: translateX(4px); }
+#hud .hud-tree .hud-node.soon { color: #6b3fd6; border-color: #6b3fd6; box-shadow: 2px 2px 0 #4b2fa8; }
+#hud .hud-tree .hud-node.soon::before { background: #6b3fd6; }
+#hud .hud-tree .hud-node.soon:hover, #hud .hud-tree .hud-node.soon:focus-visible { background: #6b3fd6; color: var(--paper); }
+
+/* ---------- the attic's ladder: hangs from a hatch in the ceiling ---------- */
+.hatch {
+  position: absolute; top: -18px; width: 74px; height: 22px; z-index: 3;
+  background: #1c140d; border: 3px solid #6b4a2e; border-top: 0; border-radius: 0 0 4px 4px;
+  box-shadow: inset 0 -6px 8px rgba(0, 0, 0, .6);
+}
+.ladder { position: absolute; top: 0; width: 46px; overflow: hidden; z-index: 2; pointer-events: none; }
+.ladder .rails {
+  position: absolute; inset: 0; will-change: transform;
+  border-left: 5px solid #8a5f3a; border-right: 5px solid #8a5f3a;
+  background: repeating-linear-gradient(to top, transparent 0 22px, #a8774c 22px 27px, transparent 27px 34px);
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, .15), inset -2px 0 0 rgba(0, 0, 0, .2);
+}
+.ladder-tag { position: absolute; font: 700 12px var(--mono); color: var(--muted); white-space: nowrap; pointer-events: none; transition: opacity .2s; }
+
+/* ---------- the attic: settings ---------- */
+#attic {
+  position: fixed; inset: 0; z-index: 9; overflow: hidden;
+  background: #2a1d13;
+  opacity: 0; transition: opacity .3s;
+}
+#attic.shown { opacity: 1; }
+#attic[hidden] { display: none; }
+#attic.jolt { animation: attic-jolt .35s; }
+@keyframes attic-jolt { 20% { transform: translate(5px, -3px); } 40% { transform: translate(-4px, 3px); } 60% { transform: translate(3px, 2px); } 80% { transform: translate(-2px, -1px); } }
+body.in-attic #touch { display: none !important; }
+/* the gable wall: planks, under a pitched roof whose slopes and rafters come down each side */
+#attic::before {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(to right, #4a3322 0 58px, #3f2b1c 58px 60px);
+  clip-path: polygon(50% 4%, 100% 58%, 100% 100%, 0 100%, 0 58%);
+}
+#attic .attic-slope { position: absolute; top: 0; width: 50%; height: 60%; }
+#attic .attic-slope.l { left: 0; background: repeating-linear-gradient(135deg, #221710 0 70px, #5a3d26 70px 84px); clip-path: polygon(0 0, 100% 0, 100% 6.5%, 0 97%); }
+#attic .attic-slope.r { right: 0; background: repeating-linear-gradient(45deg, #221710 0 70px, #5a3d26 70px 84px); clip-path: polygon(0 0, 100% 0, 100% 97%, 0 6.5%); }
+#attic .attic-window {
+  position: absolute; left: 50%; top: 13%; width: 110px; height: 110px; margin-left: -55px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff6d8, #f5c86b 45%, #c98a3a 100%);
+  border: 8px solid #6b4a2e; box-shadow: 0 0 60px 20px rgba(255, 200, 110, .25);
+}
+#attic .attic-window i { position: absolute; inset: 0; background: linear-gradient(#6b4a2e, #6b4a2e) center / 6px 100% no-repeat, linear-gradient(#6b4a2e, #6b4a2e) center / 100% 6px no-repeat; }
+#attic .attic-floor {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 20%;
+  background: repeating-linear-gradient(to bottom, #7a5535 0 26px, #5e3f26 26px 29px);
+  box-shadow: inset 0 10px 18px rgba(0, 0, 0, .45);
+}
+#attic .attic-hole {   /* the hatch in the floor, with the top of the ladder poking up */
+  position: absolute; bottom: 7%; left: 14%; width: 120px; height: 34px;
+  background: #0f0a06; border: 4px solid #4a3322; border-radius: 3px; box-shadow: inset 0 8px 14px #000;
+}
+#attic .attic-ladder-top {
+  position: absolute; left: 37px; bottom: 8px; width: 46px; height: 96px;
+  border-left: 5px solid #8a5f3a; border-right: 5px solid #8a5f3a;
+  background: repeating-linear-gradient(to top, transparent 0 22px, #a8774c 22px 27px, transparent 27px 34px);
+}
+#attic .attic-board {
+  position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%);
+  width: min(460px, calc(100vw - 40px));
+  padding: 22px 24px 18px; background: var(--paper); color: var(--ink);
+  border: 3px solid var(--ink); box-shadow: 8px 8px 0 rgba(0, 0, 0, .55);
+}
+#attic h2 { font: 900 34px var(--serif); letter-spacing: -0.02em; margin: 0 0 14px; }
+#attic h2 small { font: 700 13px var(--mono); color: var(--muted); letter-spacing: .12em; text-transform: uppercase; margin-left: 8px; }
+#attic .attic-buttons { display: grid; gap: 12px; }
+/* each setting is a big chunky push button with a lamp that lights when it's on */
+#attic [data-set] {
+  display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 12px;
+  font: 700 17px var(--mono); text-align: left; color: var(--ink); background: var(--paper-2);
+  border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); padding: 12px 14px; cursor: pointer;
+  transition: transform .08s, box-shadow .08s, background .15s;
+}
+#attic [data-set]:hover, #attic [data-set]:focus-visible { background: #fff; outline: none; }
+#attic [data-set]:active, #attic [data-set].pressed { animation: press .16s; }
+@keyframes press { 40% { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); } }
+#attic [data-set] .lamp { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--ink); background: #4a4238; transition: background .15s, box-shadow .15s; }
+#attic [data-set].on .lamp { background: var(--accent); box-shadow: 0 0 12px 2px var(--accent); }
+#attic [data-set] .st { font-size: 13px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+#attic [data-set].on .st { color: var(--ink); }
+#attic .attic-more { font: 500 12px var(--mono); color: var(--muted); margin: 14px 0 0; }
+/* you, standing by the buttons */
+#attic .attic-ninja {
+  position: absolute; bottom: calc(20% - 3px); left: calc(50% + min(230px, 50vw - 20px) - 10px);
+  width: 39px; height: 51px; transform-origin: 50% 100%; animation: idle 2.4s ease-in-out infinite;
+}
+@keyframes idle { 50% { transform: scale(1.04, .96); } }
+#attic .attic-ninja .bod {
+  position: absolute; inset: 0; border-radius: 18px 18px 12px 12px / 20px 20px 10px 10px;
+  background: radial-gradient(ellipse 60% 38% at 34% 22%, rgba(255,255,255,.26), transparent 70%), var(--ink);
+}
+#attic .attic-ninja .eye { position: absolute; top: 15px; width: 7px; height: 12px; border-radius: 4px; background: var(--paper); animation: blink 4s infinite; }
+#attic .attic-ninja .eye.a { left: 9px; } #attic .attic-ninja .eye.b { left: 20px; }
+#attic .attic-ninja .scarf { position: absolute; left: -3px; right: -3px; top: 31px; height: 7px; border-radius: 3px; background: var(--accent); }
+#attic .attic-ninja .foot { position: absolute; bottom: -4px; width: 14px; height: 9px; border-radius: 50%; background: var(--ink); }
+#attic .attic-ninja .foot.a { left: 4px; } #attic .attic-ninja .foot.b { right: 4px; }
+#attic .attic-down {
+  position: absolute; bottom: calc(7% + 46px); left: calc(14% + 2px);
+  font: 700 13px var(--mono); color: var(--ink); background: var(--paper); border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink); padding: 7px 12px; cursor: pointer;
+}
+#attic .attic-down:hover, #attic .attic-down:focus-visible { background: var(--ink); color: var(--paper); outline: none; }
+@media (max-width: 640px) {
+  #attic .attic-ninja { left: auto; right: 18px; bottom: calc(20% - 3px); }
+  #attic .attic-board { top: 46%; }
+  #attic .attic-hole { left: 6%; }
+  #attic .attic-down { left: calc(6% + 2px); }
+}
