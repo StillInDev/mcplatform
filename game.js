@@ -2006,7 +2006,7 @@
     acc: 3400, max: 720, drag: 5,
     // the camera: trails after the ninja (eases a share of the way toward him, a beat late), banks into
     // turns like a body leaning as it falls, and shudders a little with the speed
-    follow: 0.5, followRate: 3, bank: 0.09, shake: 1.6,
+    follow: 0.62, followRate: 3, bank: 0.09, shake: 1.6,
     // the camera rides above and behind the ninja, looking down the tunnel over the back of his head:
     // he sits this share of the screen height below the middle, and the tunnel's heart stays centred
     lift: 0.17,
@@ -2015,6 +2015,12 @@
     // away and everything near rushes past bigger. `dolly` is how far in it gets at full speed (a share
     // of your depth), and the camera rises a little too (`liftMax`)
     dolly: 0.38, liftMax: 0.24,
+    // how much of the tunnel's width fills the screen (under 1: the camera stands back, so whole rings
+    // and the tunnel's edges stay in view even low down)
+    view: 0.78,
+    // hitting a boulder: the world stops, the camera zooms in on it, the ninja dives into its surface
+    // as it ripples like water, then a white flash and you land on its project
+    hitZoom: 2.4, hitDive: 0.5, hitFlash: 0.8, hitLeave: 1.1,
     tiers: [100, 280, 520, 850],         // score needed for launch 2, 3, 4 and 5
     // loose boulders drifting through the space between the walls: one every `rockGap` of depth
     // (closer together as it gets harder), sized r × 0.35–2, wandering at up to `rockDrift` px/s
@@ -2172,9 +2178,9 @@
   function updateFall(dt) {
     const G = fallG;
     G.t += dt;
-    if (G.crash) {                                // a shard hit: white flash, then off to its page
+    if (G.crash) {                                // a shard hit: zoom in, dive into it, white flash, then off to its page
       G.crash.t += dt;
-      if (G.crash.t > 0.45 && !G.crash.left) {
+      if (G.crash.t > FG.hitLeave && !G.crash.left) {
         G.crash.left = true;
         const sc = fallScore(G), tier = 1 + FG.tiers.filter(v => sc >= v).length;
         try { sessionStorage.setItem('portal', JSON.stringify({ slug: G.crash.p.slug, tier, m: Math.round(G.dist / 100), score: sc })); } catch (e) {}
@@ -2208,7 +2214,7 @@
       for (const s of w.shards) s.rot += s.spin * dt;
       if (before > FG.zn && w.z <= FG.zn) {        // the wall reaches the ninja: did he find the gap?
         for (const s of w.shards) {
-          if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s }; break; }
+          if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s, z: w.z }; break; }
         }
         // threaded the gold ring? speed burst, points, and the combo climbs; missing it resets the combo
         if (!G.crash && inRing(w, G)) {
@@ -2230,7 +2236,7 @@
       r.x += r.vx * dt; r.y += r.vy * dt;
       if (Math.abs(r.x) > bxR) { r.x = Math.sign(r.x) * bxR; r.vx *= -1; }
       if (Math.abs(r.y) > byR) { r.y = Math.sign(r.y) * byR; r.vy *= -1; }
-      if (!G.crash && before > FG.zn && r.z <= FG.zn && Math.hypot(r.x - G.x, r.y - G.y) < r.r * 0.72 + FG.ninjaR) G.crash = { t: 0, p: r.p, s: r };
+      if (!G.crash && before > FG.zn && r.z <= FG.zn && Math.hypot(r.x - G.x, r.y - G.y) < r.r * 0.72 + FG.ninjaR) G.crash = { t: 0, p: r.p, s: r, z: r.z };
     }
     G.rocks = G.rocks.filter(r => r.z > 40);
     G.rockAt -= dz;
@@ -2248,7 +2254,7 @@
   }
 
   function drawFall() {
-    const G = fallG, c = fctx, sw = innerWidth, sh = innerHeight, base = sw / FG.W;
+    const G = fallG, c = fctx, sw = innerWidth, sh = innerHeight, base = sw / FG.W * FG.view;
     c.setTransform(fdpr, 0, 0, fdpr, 0, 0);
     // speed shudder: a pixel or two of jitter, more as you go faster or boost
     const f = clamp(G.dist / FG.hardAt, 0, 1), jit = FG.shake * (0.4 + f + G.boost * 1.5);
@@ -2266,6 +2272,20 @@
     c.fillStyle = bg; c.fillRect(0, 0, sw, sh);
     // bank into the turn: the whole tunnel rolls around the middle of the screen (the HUD doesn't)
     c.translate(sw / 2, sh / 2); c.rotate(G.roll); c.translate(-sw / 2, -sh / 2);
+    // a hit: everything has stopped; the camera swoops in on the boulder (zooming about the spot)
+    const hit = G.crash, easeO = (q) => 1 - Math.pow(1 - clamp(q, 0, 1), 3);
+    let hitX = 0, hitY = 0, hitR = 0;
+    if (hit) {
+      const kz = base * (FG.zn - FG.dolly * FG.zn * G.persp) / Math.max(25, hit.z - FG.dolly * FG.zn * G.persp);
+      const lft = sh * lerp(FG.lift, FG.liftMax, G.persp) / base;
+      hitX = sw / 2 + (hit.s.x - G.camx) * kz; hitY = sh / 2 + (hit.s.y - G.camy + lft) * kz; hitR = hit.s.r * kz;
+      // zoom until the boulder fills about half the screen (more for a small one), at least hitZoom
+      const zEnd = clamp(0.5 * Math.min(sw, sh) / Math.max(1, hitR * 2), FG.hitZoom, 7);
+      const zm = 1 + (zEnd - 1) * easeO(hit.t / 0.6);
+      // ease the zoom's centre from the middle of the screen onto the boulder, then scale about it
+      const fx = lerp(sw / 2, hitX, easeO(hit.t / 0.6)), fy = lerp(sh / 2, hitY, easeO(hit.t / 0.6));
+      c.translate(sw / 2, sh / 2); c.scale(zm, zm); c.translate(-fx, -fy);
+    }
     // stars, drawn as short streaks toward you
     for (const s of G.stars) {
       const [x1, y1] = P2(s.x, s.y, s.z), [x0, y0] = P2(s.x, s.y, Math.min(FG.far, s.pz + 120 * (1 + G.boost * 2.5)));
@@ -2319,6 +2339,12 @@
     const lean = clamp(G.vx / FG.max, -1, 1), climb = clamp(G.vy / FG.max, -1, 1);
     const R = 14 * u;
     c.save(); c.translate(nx, ny);
+    if (hit) {   // diving in: he slides into the boulder's face, shrinking away into it, and is gone
+      const e = easeO(hit.t / FG.hitDive);
+      c.translate((hitX - nx) * e * 0.7, (hitY - ny) * e * 0.7);
+      const sc = 1 - 0.9 * e; c.scale(sc, sc);
+      c.globalAlpha = 1 - clamp((hit.t - FG.hitDive * 0.6) / (FG.hitDive * 0.5), 0, 1);
+    }
     // the ball, seen from above and behind: the back of his head, black, a light outline, and a
     // soft sheen up top
     c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2);
@@ -2361,12 +2387,44 @@
     c.fillStyle = accent; c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1.2;
     c.beginPath(); c.ellipse(0, knotY, R * 0.3, R * 0.24, 0, 0, Math.PI * 2); c.fill(); c.stroke();
     c.restore();
+    if (hit) {
+      // where he went in, the boulder's face ripples like water: rings spreading out from the spot,
+      // one after another, white and the project's colour, flattened a little like the boulder
+      const ex = lerp(nx, hitX, 0.7), ey = lerp(ny, hitY, 0.7);
+      c.save();
+      // only on the boulder's face: clip to its outline (the same shape it's drawn with)
+      const hs = hit.s, hn = hs.shape.length;
+      c.beginPath();
+      for (let i = 0; i < hn; i++) {
+        const ang = hs.rot + i * 2 * Math.PI / hn, rr = hitR * hs.shape[i];
+        const px = hitX + Math.cos(ang) * rr, py = hitY + Math.sin(ang) * rr * 0.75;
+        i ? c.lineTo(px, py) : c.moveTo(px, py);
+      }
+      c.closePath(); c.clip();
+      for (let i = 0; i < 5; i++) {
+        const tt = hit.t - 0.08 - i * 0.11;
+        if (tt <= 0) continue;
+        const rr = 6 * u + tt * hitR * 2.2, a = clamp(1 - tt / 0.75, 0, 1);
+        c.lineWidth = Math.max(1.5, 5 * u * a);
+        c.strokeStyle = i % 2 ? hit.p.color : `rgba(255,255,255,${(0.9 * a).toFixed(3)})`;
+        c.globalAlpha = i % 2 ? a : 1;
+        c.beginPath(); c.ellipse(ex, ey, rr, rr * 0.8, 0, 0, Math.PI * 2); c.stroke();
+      }
+      c.restore();
+      // and a bright splash at the spot as he breaks the surface
+      const sp = clamp(1 - Math.abs(hit.t - FG.hitDive * 0.7) / 0.18, 0, 1);
+      if (sp > 0) {
+        const g = c.createRadialGradient(ex, ey, 0, ex, ey, 22 * u);
+        g.addColorStop(0, `rgba(255,255,255,${sp})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = g; c.beginPath(); c.arc(ex, ey, 22 * u, 0, Math.PI * 2); c.fill();
+      }
+    }
     // Aim marker. The camera rides above you, so a ring out ahead is drawn higher up the screen than
     // where it really is, and lining yourself up with it by eye steers you too high. So on the next
     // ring's wall, mark the spot you'd pass through if you held this line: a small cross, gold
     // inside the ring (you'll get the boost), pale outside it. Get the gold cross in the ring.
     const next = G.waves.filter(w => w.z > FG.zn).sort((a, b) => a.z - b.z)[0];
-    if (next) {
+    if (next && !hit) {
       const [ax, ay] = P2(G.x, G.y, next.z), on = inRing(next, G);
       const sz = Math.max(9, 18 * k(next.z));
       c.globalAlpha = clamp((FG.far - next.z) / 1500, 0, 1);
@@ -2425,7 +2483,7 @@
       c.fillStyle = p.color; c.fillRect(16, y - 6, 12, 12);
       c.fillStyle = 'rgba(242,237,227,0.8)'; c.fillText(p.title, 34, y);
     });
-    if (G.crash) { c.fillStyle = `rgba(255,255,255,${Math.min(1, G.crash.t / 0.3)})`; c.fillRect(0, 0, sw, sh); }
+    if (G.crash) { c.fillStyle = `rgba(255,255,255,${clamp((G.crash.t - FG.hitFlash) / 0.3, 0, 1)})`; c.fillRect(0, 0, sw, sh); }
   }
   const fallScore = (G) => Math.floor(G.dist / 100) + G.bonus;   // metres fallen + ring points
   function leaveFall() {
