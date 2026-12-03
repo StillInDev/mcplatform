@@ -1748,8 +1748,10 @@
   const finalEl = document.getElementById('race-final');
   // the clock while you race: top middle, counting up; the last 10 seconds before the limit turn it red
   const clockEl = document.getElementById('race-clock');
+  const arrowsEl = document.getElementById('race-arrows');   // the island run's "this way →" chevrons
   function showClock(r) {
     clockEl.hidden = !r;
+    arrowsEl.hidden = !(r && r.id === 'chow');
     if (!r) return;
     clockEl.textContent = fmtTime(Math.min(r.t, RACE_LIMIT));
     clockEl.classList.toggle('late', r.t >= RACE_LIMIT - 10);

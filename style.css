@@ -678,6 +678,14 @@ html, body {
 #race-clock.late { background: var(--accent); color: var(--paper); animation: clockpulse 1s ease-in-out infinite; }
 @keyframes clockpulse { 50% { transform: translateX(-50%) scale(1.08); } }
 @media (max-width: 640px) { #race-clock { top: 62px; font-size: 16px; } }
+/* the island run: faint chevrons at the right edge, rippling rightward, to say "keep going this way" */
+#race-arrows { position: fixed; right: 22px; top: 50%; transform: translateY(-50%); z-index: 11; pointer-events: none; display: flex; gap: 2px; }
+#race-arrows[hidden] { display: none; }
+#race-arrows i { width: 16px; height: 16px; border: solid var(--accent); border-width: 0 4px 4px 0; transform: rotate(-45deg); opacity: .12; animation: chev 1.2s ease-in-out infinite; }
+#race-arrows i:nth-child(2) { animation-delay: .15s; }
+#race-arrows i:nth-child(3) { animation-delay: .3s; }
+@keyframes chev { 30% { opacity: .5; } 60%, 100% { opacity: .12; } }
+@media (max-width: 640px) { #race-arrows { right: 12px; top: 38%; } #race-arrows i { width: 12px; height: 12px; border-width: 0 3px 3px 0; } }
 /* the tech doc's diagram shrinks to fit the column instead of scrolling sideways */
 #techdoc .td-arch svg { display: block; width: 100%; height: auto; max-width: 1130px; margin: 0 auto; }
 
