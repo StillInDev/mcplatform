@@ -446,6 +446,9 @@ html, body {
 }
 .race-line.chow { bottom: calc(100% + 53px); }
 .word.relay-start { color: var(--accent); }
+/* the control hints step aside while a race is on (on a phone the pads come out right where they sit) */
+.hint, .race-line { transition: opacity .3s; }
+#world.racing .hint, #world.racing .race-line { opacity: 0; }
 .word.relay-goal { color: var(--accent); animation: goal-pulse 0.8s ease-in-out infinite; }
 
 /* ---------- zoomed screenshot: under the top bar, with the room still showing behind ---------- */

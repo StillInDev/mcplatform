@@ -151,8 +151,9 @@
     // control hints: the keys on a computer, the on-screen buttons on a phone
     (TOUCH ? ['drag anywhere  move', 'jump button  jump, twice', 'drag down  dive · drop', 'drag up at a door  go in']
            : ['← →  move', 'space  jump, twice', '↓  drop down', 'jump into a painting']).forEach((t, i) =>
-      narrow ? text({ x: 156, y: name.offsetTop - 150 + i * 24, size: 15, cls: 'mono ghost', solid: false, text: t })
-             : text({ x: 36, y: 610 + i * 26, size: 14, cls: 'mono ghost', solid: false, text: t }));
+      narrow ? text({ x: 156, y: name.offsetTop - 200 + i * 24, size: 15, cls: 'mono ghost hint', solid: false, text: t })
+             : text({ x: 36, y: 610 + i * 26, size: 14, cls: 'mono ghost hint', solid: false, text: t }));
+    // (on a phone they sit higher, clear of the race times line, and fade while a race's pads are out)
     // two races start from the name: stand on "Max" or "Chow" and press ↓. Each shows its own
     // recent / best line above its word (Chow's sits a line higher so the two don't run together).
     const [maxW, chowW] = name.querySelectorAll('.word');
@@ -304,16 +305,68 @@
       g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       src.connect(f); f.connect(g); g.connect(fxBus); src.start(t); src.stop(t + dur + 0.02);
     }
+    // Filtered noise with a shaped attack, started at a random spot in the noise and played at a
+    // slightly random speed, so no two footsteps sound quite alike. The building block for the
+    // ninja's own sounds: grit, thuds, squish, swish. Nothing tonal or high, so it stays quiet and natural.
+    function burst({ dur, vol, f, f2, q = 1, type = 'bandpass', at = 0, atk = 0.002 }) {
+      if (vol <= 0.0002) return;
+      const t = ctx.currentTime + at, src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = noiseBuf; src.playbackRate.value = 0.9 + Math.random() * 0.2;
+      fl.type = type; fl.Q.value = q;
+      fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(fl); fl.connect(g); g.connect(fxBus);
+      src.start(t, Math.random() * Math.max(0, noiseBuf.duration - dur - 0.05)); src.stop(t + dur + 0.02);
+    }
+    const vary = () => 0.9 + Math.random() * 0.2;
+    // What your feet hit, at strength k (a footstep ~0.3, a hard landing 1). Each surface its own sound:
+    const SURF = {
+      // the ground: packed dirt. A low soft thud under a scatter of tiny grains of grit (the crunch)
+      dirt(k) {
+        burst({ dur: 0.07 + 0.06 * k, vol: 0.24 * k, type: 'lowpass', f: 380 * vary(), f2: 110, q: 0.7, atk: 0.003 });
+        const n = 3 + Math.round(4 * k);
+        for (let i = 0; i < n; i++)
+          burst({ dur: 0.01 + Math.random() * 0.014, vol: (0.04 + 0.07 * k) * (0.5 + Math.random() * 0.5), f: 1700 + Math.random() * 2600, q: 2.5, at: Math.random() * (0.022 + 0.03 * k) });
+      },
+      // the words: spongy. A muffled squish that gives slowly, a deep soft press, then a smaller second give
+      sponge(k) {
+        burst({ dur: 0.12 + 0.1 * k, vol: 0.22 * k, type: 'lowpass', f: 560 * vary(), f2: 100, q: 1.8, atk: 0.016 });
+        tone(92 * vary(), 0.13 + 0.07 * k, 'sine', 0.13 * k, 55);
+        burst({ dur: 0.09, vol: 0.07 * k, type: 'lowpass', f: 320, f2: 110, q: 1.3, atk: 0.012, at: 0.07 + 0.04 * k });
+      },
+      // crates, shelves, the attic boards, screenshot frames: a short dry knock on wood
+      wood(k) {
+        burst({ dur: 0.045 + 0.035 * k, vol: 0.2 * k, f: 820 * vary(), q: 4, atk: 0.001 });
+        tone(165 * vary(), 0.08 + 0.06 * k, 'sine', 0.15 * k, 115);
+        burst({ dur: 0.018, vol: 0.05 * k, f: 2400, q: 3 });
+      },
+      // the floating islands: grass brushes first, then the rock under it, with a pebble or two
+      rock(k) {
+        burst({ dur: 0.06 + 0.04 * k, vol: 0.07 * k, type: 'highpass', f: 3600 * vary(), q: 0.7, atk: 0.005 });
+        burst({ dur: 0.06 + 0.06 * k, vol: 0.22 * k, f: 300 * vary(), f2: 150, q: 1.2, atk: 0.002 });
+        for (let i = 0; i < Math.round(3 * k); i++)
+          burst({ dur: 0.014, vol: 0.05 * k, f: 2000 + Math.random() * 1500, q: 5, at: 0.025 + Math.random() * 0.07 });
+      },
+      // the race's little ink pads: a tight tap
+      pad(k) {
+        burst({ dur: 0.035, vol: 0.17 * k, f: 1000 * vary(), q: 2.5, atk: 0.001 });
+        tone(135, 0.06, 'sine', 0.1 * k, 95);
+      },
+    };
+    const surf = (s, k) => (SURF[s] || SURF.dirt)(Math.min(1, k));
     const FX = {
-      jump: (k = 1) => tone(300 + 90 * k, 0.13, 'square', 0.035, 620 + 160 * k),
-      land: (k = 1) => noise(0.09 + 0.06 * k, 0.12 * Math.max(0.25, k), 260, 90),
+      // a jump: the cloth of his gi swishes, and his feet push off whatever he stood on (nothing in mid-air)
+      jump: (k = 1, s) => { burst({ dur: 0.12, vol: 0.035 + 0.035 * k, f: 700, f2: 1700, q: 0.9, atk: 0.025 }); if (s) surf(s, 0.28); },
+      land: (k = 1, s) => surf(s, 0.4 + 0.6 * k),
+      step: (s) => surf(s, 0.26 * vary()),
       ring: (n = 1) => { const b = 660 * Math.pow(1.06, Math.min(5, n)); tone(b, 0.14, 'triangle', 0.09); tone(b * 1.5, 0.22, 'triangle', 0.08, null, 0.07); },
       hit: () => { noise(0.45, 0.35, 1400, 120, 0, 0.6); tone(240, 0.5, 'sawtooth', 0.05, 50); },
       dive: () => { noise(0.5, 0.18, 300, 2400, 0, 1.2); tone(520, 0.4, 'sine', 0.05, 180); },
       warp: () => { noise(0.9, 0.16, 200, 3000, 0, 2); tone(180, 0.9, 'triangle', 0.05, 900); },
-      tp: () => { tone(700, 0.08, 'sine', 0.06, 1400); tone(1400, 0.12, 'sine', 0.05, 2100, 0.06); },
-      click: () => tone(1100, 0.035, 'square', 0.025),
-      tick: () => tone(1600, 0.03, 'triangle', 0.03),
+      tp: () => burst({ dur: 0.28, vol: 0.13, f: 350, f2: 2000, q: 1, atk: 0.07 }),   // a puff of smoke: whoosh
+      click: () => burst({ dur: 0.03, vol: 0.1, f: 900, q: 4, atk: 0.001 }),
+      tick: () => burst({ dur: 0.025, vol: 0.12, f: 1300, q: 5, atk: 0.001 }),
       creak: () => { tone(130, 0.35, 'sawtooth', 0.025, 95); tone(150, 0.3, 'sawtooth', 0.02, 110, 0.32); noise(0.25, 0.05, 500, 300, 0.1); },
       toggle: (on) => tone(on ? 520 : 400, 0.09, 'triangle', 0.07, on ? 880 : 260),
     };
@@ -347,7 +400,7 @@
       }
     }
     return {
-      fx(name, arg) { if (!SET.sfx || !FX[name] || !ensure()) return; try { FX[name](arg); } catch (e) {} },
+      fx(name, arg, arg2) { if (!SET.sfx || !FX[name] || !ensure()) return; try { FX[name](arg, arg2); } catch (e) {} },
       music,
       wake() { if (SET.music) music(true); else if (ctx || SET.sfx) ensure(); },
       // volumes changed (a slider moved): follow them, starting or stopping the music at 0
@@ -373,8 +426,19 @@
   const JELLY = { k: 340, c: 13, squatX: 1.28, squatY: 0.64 };
   // Takeoff: start squashed with the body already springing upward, so the spring overshoots into a
   // tall stretch and wobbles out: a crouch-and-spring read with no delay on the jump itself.
-  function squishJump(power = 1) {
-    SND.fx('jump', power);
+  // what you're standing on, for the footstep / landing sound (null in mid-air)
+  function surface() {
+    if (!me.ground) return null;
+    const el = me.on && me.on.el;
+    if (!el) return document.body.classList.contains('attic-room') ? 'wood' : 'dirt';   // the floor
+    const c = el.classList;
+    if (c.contains('word')) return 'sponge';
+    if (c.contains('island')) return 'rock';
+    if (c.contains('relay-pad')) return 'pad';
+    return 'wood';   // crates, shelves, ledges, screenshot frames
+  }
+  function squishJump(power = 1, from = null) {
+    SND.fx('jump', power, from);
     me.sx = 1 + 0.3 * power; me.sy = 1 - 0.3 * power;
     me.svx = -9 * power; me.svy = 13 * power;
     me.landHold = 0;
@@ -382,7 +446,7 @@
   // Landing: squash flat by how hard you hit (k 0..1), hold it a moment on big landings, then the
   // spring bounces you back up with a jiggle.
   function squishLand(k) {
-    SND.fx('land', k);
+    SND.fx('land', k, surface() || 'dirt');
     me.sx = 1 + 0.5 * k; me.sy = 1 - 0.42 * k;
     me.svx = 0; me.svy = 0;
     me.landHold = 0.07 * k; me.landX = me.sx; me.landY = me.sy;
@@ -1667,7 +1731,7 @@
   }
   function endFlop() {
     me.flop = null; me.lock = 0;
-    squishJump(0.45);   // springs back up; the render swings him upright
+    squishJump(0.45, surface());   // springs back up; the render swings him upright
   }
   function endRoll() {
     me.roll = null;
@@ -1769,11 +1833,13 @@
     checks[0].el.classList.add('next');
     race = { id, checks, made, next: 0, start, startEl, goal, goalEl, t: 0, started: false, finished: false };
     startEl.classList.add('relay-start');
+    world.classList.add('racing');
     if (R.shift) islandRace(R.shift);
     hideFinal();
     showClock(race);
   }
   function clearChecks(r) {
+    world.classList.remove('racing');
     if (r.made) {
       platforms = platforms.filter(p => !r.checks.includes(p));
       r.checks.forEach(p => p.el.remove());
@@ -2276,8 +2342,9 @@
     me.drop -= dt;
 
     if (me.buffer > 0 && me.coyote > 0) {
+      const from = surface() || me.lastSurf;   // (coyote time: the ledge you just ran off)
       me.vy = -P.jump; me.buffer = 0; me.coyote = 0; me.ground = false; me.on = null;
-      squishJump(1);
+      squishJump(1, from);
     }
 
     // short hop when you let go early (not for wall jumps: you launched with an arrow, not the jump key)
@@ -2384,6 +2451,15 @@
       const k = Math.min(1, (impact - 200) / 900);
       squishLand(k);
       dust(me.x + me.w / 2, me.y + me.h, k > 0.6 ? 9 : 5);   // hard landings kick up a wider puff
+    }
+    // footsteps: one every ~44px of ground covered while running (a sprint just makes them come faster)
+    if (me.ground) {
+      me.lastSurf = surface();
+      if (!wasGround) { me.stepD = 0; if (impact > 60 && impact <= 200) SND.fx('step', me.lastSurf); }   // a soft little landing
+      else if (!me.roll && !me.flop && Math.abs(me.vx) > 70) {
+        me.stepD = (me.stepD || 0) + Math.abs(me.vx) * dt;
+        if (me.stepD > 44) { me.stepD = 0; SND.fx('step', me.lastSurf); }
+      } else me.stepD = 30;   // starting off from standing: the first step comes almost at once
     }
     if (me.ground && !wasGround && impact > 120 && me.on && me.on.el.classList.contains('island')) {
       rockBurst(me.on.el, me.x + me.w / 2, me.y + me.h, Math.min(1, impact / 1100));
