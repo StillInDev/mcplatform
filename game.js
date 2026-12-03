@@ -1594,6 +1594,14 @@
       return { el: e, x: x + (isWord ? 2 : 0), w: e.offsetWidth - (isWord ? 4 : 0), y: y + (isWord ? Math.round(h * 0.22) : 0),
                h, solid: e.classList.contains('solid') };
     });
+    // words side by side on one line are one walkway: stretch each word over the space to the next,
+    // so walking along a line (like "Max Chow") never drops you through the gap between two words
+    for (let i = 0; i + 1 < platforms.length; i++) {
+      const a = platforms[i], b = platforms[i + 1];
+      if (!a.el.classList.contains('word') || !b.el.classList.contains('word') || a.el.parentNode !== b.el.parentNode) continue;
+      const gap = b.x - (a.x + a.w);
+      if (a.y === b.y && gap > 0 && gap < a.h * 0.6) a.w += gap;
+    }
     solids = platforms.filter(p => p.solid);
     if (L.cap) Object.assign(L.cap, { x: L.cap.el.offsetLeft, y: L.cap.el.offsetTop, w: L.cap.el.offsetWidth, h: L.cap.el.offsetHeight });
     holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go,
@@ -1707,7 +1715,8 @@
   // from a dive is a slam: a big squash, a wide puff of dust, and rock chips off an island.
   function startPlunge() {
     // a dive keeps the speed you were already running at (never slower than its own push forward)
-    me.plunge = { t: 0, y0: me.y, vx: Math.max(P.plungeVx, Math.abs(me.vx)) };
+    // standing (nearly) still, it goes straight down instead
+    me.plunge = { t: 0, y0: me.y, vx: Math.abs(me.vx) < 60 ? 0 : Math.max(P.plungeVx, Math.abs(me.vx)) };
     me.vy = -120; me.vx = me.face * me.plunge.vx; me.sprint = 0; me.drop = 0;
     if (!me.plungeRefilled) { me.plungeRefilled = true; me.airJumps = Math.max(me.airJumps, 1); }
     me.sx = 0.82; me.sy = 1.22; me.svx = me.svy = 0;   // tucks long and thin, like diving into water
@@ -1831,15 +1840,29 @@
     }
     if (!checks.length) return;
     checks[0].el.classList.add('next');
-    race = { id, checks, made, next: 0, start, startEl, goal, goalEl, t: 0, started: false, finished: false };
+    race = { id, checks, made, next: 0, start, startEl, goal, goalEl, t: 0, started: false, finished: false, arrows: [] };
+    // the island run: a faint ››› in each gap (Chow → first island, island → island, and on past the
+    // last one), pointing the way; each fades once you've made the hop it points across
+    if (R.islands) race.arrows = checks.concat(null).map(() => { const a = mk('div', 'race-arrow', root); a.innerHTML = '<i></i><i></i><i></i>'; return a; });
+    placeArrows(race);
     startEl.classList.add('relay-start');
     world.classList.add('racing');
     if (R.shift) islandRace(R.shift);
     hideFinal();
     showClock(race);
   }
+  // keep each gap's arrow midway between the two platforms either side of it (the islands glide and bob)
+  function placeArrows(r) {
+    r.arrows.forEach((el, k) => {
+      const a = k ? r.checks[k - 1] : r.start, b = r.checks[k];
+      const x = b ? (a.x + a.w + b.x) / 2 : a.x + a.w + 110, y = (b ? Math.min(a.y, b.y) : a.y) - 44;
+      el.style.left = (x - 25) + 'px'; el.style.top = y + 'px';
+      el.classList.toggle('past', r.next > k);
+    });
+  }
   function clearChecks(r) {
     world.classList.remove('racing');
+    (r.arrows || []).forEach(el => el.remove()); r.arrows = [];
     if (r.made) {
       platforms = platforms.filter(p => !r.checks.includes(p));
       r.checks.forEach(p => p.el.remove());
@@ -1859,6 +1882,7 @@
   function raceStep(dt) {
     const r = race;
     if (r.finished) return;
+    if (r.arrows.length) placeArrows(r);
     if (!r.started) {
       if (me.on === r.start) return;          // the clock waits until you leave the word
       r.started = true;
@@ -2442,7 +2466,12 @@
     const slam = !!(me.plunge && me.plunge.go && me.ground);
     const diveDrop = slam ? me.y - me.plunge.y0 : 0;   // how far the dive fell before it hit
     if (me.plunge && (me.ground || clinging || me.swing)) me.plunge = null;   // a dive ends on landing, a wall or a vine
-    if (slam) {
+    if (slam && Math.abs(me.vx) < 150) {
+      // barely moving sideways: no roll, he just lands on his feet in a mini squat (like holding ↓)
+      squishLand(0.6);
+      dust(me.x + me.w / 2, me.y + me.h, 9);
+      me.pa = 0; me.squatT = 0.3;
+    } else if (slam) {
       squishLand(1);
       dust(me.x + me.w / 2, me.y + me.h, 13);
       // he hits head-first and tucks into a forward roll, carrying the dive's speed along the ground
@@ -2564,7 +2593,8 @@
     // Squash & stretch on a springy, slightly under-damped body, so it jiggles like jelly. Holding ↓ on
     // the ground squats (wide and low, feet planted); falling fast stretches it a little.
     if (!dive && !(emerge && !emerge.landed) && !warpIn && !warpOut) {
-      const squat = (held(DOWN) || touch.d) && me.ground && !me.swing && !busy;
+      me.squatT = (me.squatT || 0) - dt;
+      const squat = ((held(DOWN) || touch.d) || me.squatT > 0) && me.ground && !me.swing && !busy;
       let tx = 1, ty = 1;
       if (me.landHold > 0) { me.landHold -= dt; tx = me.landX; ty = me.landY; me.svx = me.svy = 0; }   // the landing squash, held a beat
       else if (squat) { tx = JELLY.squatX; ty = JELLY.squatY; }
@@ -2627,7 +2657,7 @@
       const f = (tt - 0.15 * tt * tt * tt / (r.T * r.T)) / (0.85 * r.T);   // share of the roll's distance covered
       me.pa = r.dir * (r.a0 + (r.end - r.a0) * f);
     } else {
-      const pTarget = me.plunge ? me.face * P.plungeAngle * (me.plunge.go ? 1 : 0.3) : 0;
+      const pTarget = me.plunge ? me.face * (me.plunge.vx ? P.plungeAngle : 175) * (me.plunge.go ? 1 : 0.3) : 0;   // straight down: fully upside down
       me.pa = (me.pa || 0) + (pTarget - (me.pa || 0)) * Math.min(1, dt * (me.plunge ? 22 : 14));
     }
     // turning about his middle; lying sideways he's shorter than he is tall, so drop him onto the floor
