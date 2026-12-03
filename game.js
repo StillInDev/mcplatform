@@ -1527,6 +1527,21 @@
     isl.classList.remove('thud'); void isl.offsetWidth; isl.classList.add('thud');
     clearTimeout(isl._thud); isl._thud = setTimeout(() => isl.classList.remove('thud'), 360);
   }
+  // running dust: soft puffs left behind his heels that drift back, rise and fade
+  function kickDust(k, skid) {
+    const back = skid ? me.face : -me.face;       // a skid sprays forward, ahead of the turn
+    const n = skid ? 2 : 1 + (k > 0.8 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const d = mk('i', 'dust run', root);
+      const sz = 5 + Math.random() * 4 * k;
+      d.style.width = d.style.height = sz.toFixed(1) + 'px';
+      d.style.left = (me.x + me.w / 2 + back * (me.w * 0.3) - sz / 2) + 'px';
+      d.style.top = (me.y + me.h - sz * 0.8) + 'px';
+      d.style.setProperty('--dx', (back * (10 + Math.random() * 14 * k)).toFixed(1) + 'px');
+      d.style.setProperty('--dy', (-(4 + Math.random() * 8 * k)).toFixed(1) + 'px');
+      setTimeout(() => d.remove(), 560);
+    }
+  }
   function dust(x, y, n = 5) {
     for (let i = 0; i < n; i++) {
       const d = mk('i', 'dust', root);
@@ -1607,7 +1622,17 @@
     // tuck up and the tail trails.
     const speedK = clamp(Math.abs(me.vx) / P.max, 0, 1);
     const running = me.ground && !me.swing && !busy && Math.abs(me.vx) > 25;
-    if (running) me.runPh = (me.runPh || 0) + Math.abs(me.vx) * dt * 0.055;
+    if (running) {
+      const was = me.runPh || 0;
+      me.runPh = was + Math.abs(me.vx) * dt * 0.055;
+      // each footfall kicks a little puff of dust up behind him (only once he's really moving)
+      if (Math.floor(me.runPh / Math.PI) !== Math.floor(was / Math.PI) && speedK > 0.45) kickDust(speedK);
+    }
+    // turning around at speed skids: a spray of dust off the leading foot
+    if (me.ground && !me.swing && !busy && Math.abs(me.vx) > P.max * 0.5 && Math.sign(me.vx) !== me.face) {
+      me.skidT = (me.skidT || 0) - dt;
+      if (me.skidT <= 0) { me.skidT = 0.05; kickDust(0.8, true); }
+    }
     const ph = me.runPh || 0, air = !me.ground && !me.swing && !isClinging;
     const bob = running ? -Math.abs(Math.sin(ph)) * 3.5 * speedK : 0;
     const lean = running ? me.face * 7 * speedK : 0;

@@ -349,6 +349,12 @@ html, body {
   pointer-events: none;
 }
 @keyframes dust { to { transform: translate(var(--dx), -10px) scale(.2); opacity: 0; } }
+/* running puffs: start small, swell as they drift back and up, then fade */
+.dust.run { opacity: .45; animation: rundust .55s ease-out forwards; }
+@keyframes rundust {
+  0% { transform: translate(0, 0) scale(.5); opacity: .5; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1.5); opacity: 0; }
+}
 
 /* ---------- HUD ---------- */
 #hud {
