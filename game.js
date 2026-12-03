@@ -168,8 +168,10 @@
       const tags = text({ x, y: title.offsetTop - 30, size: 13, cls: 'mono ghost', text: [p.year, ...(p.tags || [])].join(' · ') });
       return { p, i, x, tagsTop: tags.offsetTop };
     });
-    // one shared height: the island's rock clears the highest tags line of any project
-    const top = Math.min(...slots.map(s => s.tagsTop)) - 70;
+    // one shared height: the island's rock (about 86px deep, roots and shadow included) clears the
+    // highest tags line of any project even at the bottom of its bob, with a little air to spare
+    const ROCK_DEPTH = 86, BOB_MAX = 7, AIR = 8;
+    const top = Math.min(...slots.map(s => s.tagsTop)) - ROCK_DEPTH - BOB_MAX - AIR;
     // the painting hovers above the island, its bottom higher than the door's top, so you have to
     // jump on purpose to get in (walking past or up to the door won't pull you in)
     const LIFT = 118 + 24;   // door height + a gap
