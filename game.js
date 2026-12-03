@@ -149,7 +149,7 @@
     name.style.top = (tag.offsetTop - 150) + 'px';
 
     // control hints: the keys on a computer, the on-screen buttons on a phone
-    (TOUCH ? ['◀ ▶  move  ·  or swipe', '▲  jump, twice', '▼  drop down', 'jump into a painting']
+    (TOUCH ? ['drag anywhere  move', 'jump button  jump, twice', 'drag down  dive · drop', 'drag up at a door  go in']
            : ['← →  move', 'space  jump, twice', '↓  drop down', 'jump into a painting']).forEach((t, i) =>
       narrow ? text({ x: 156, y: name.offsetTop - 150 + i * 24, size: 15, cls: 'mono ghost', solid: false, text: t })
              : text({ x: 36, y: 610 + i * 26, size: 14, cls: 'mono ghost', solid: false, text: t }));
@@ -1624,7 +1624,7 @@
       touch[k] = true; touchBtn[k].classList.add('on');
       if (k === 'r') tapDir(1);
       if (k === 'l') tapDir(-1);
-      if (k === 'j') pressUp();
+      if (k === 'j') pressJump();
       if (k === 'd') pressDown();
     }
   }
@@ -1659,6 +1659,65 @@
     pad.addEventListener('lostpointercapture', lift);
   });
 
+  // ---------- the floating stick (phones) ----------
+  // Put a thumb down anywhere and a stick appears under it. Push left or right to run (it answers at
+  // once, and turns you round as soon as you push the other way); the ring follows your thumb if you
+  // push past its edge, so turning never needs a long drag back. Drag down to head-dive (in the air)
+  // or drop through (on a word); drag up at a door to go in. Jumping is the jump button. A touch that
+  // doesn't move is still a tap, so doors, paintings and screenshots open as before.
+  const STICK = { r: 46, dead: 9, down: 26, up: 30, start: 8, turn: 10 };
+  const stick = { id: null, dir: 0 };
+  const stickEl = document.getElementById('stick'), knobEl = stickEl.querySelector('.knob');
+  function stickDown(e) {
+    Object.assign(stick, { id: e.pointerId, ax: e.clientX, ay: e.clientY, x0: e.clientX, y0: e.clientY, dir: 0, ext: undefined, moved: false, downArmed: true, upArmed: true });
+    stickEl.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+    knobEl.style.transform = '';
+    stickEl.hidden = false;
+  }
+  viewport.addEventListener('pointermove', e => {
+    if (e.pointerId !== stick.id || paused) return;
+    const x = e.clientX, y = e.clientY;
+    if (!stick.moved) {
+      if (Math.hypot(x - stick.x0, y - stick.y0) < STICK.start) return;
+      stick.moved = true;
+      try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    let dx = x - stick.ax, dy = y - stick.ay;
+    const d = Math.hypot(dx, dy);
+    if (d > STICK.r) {   // past the edge: the ring slides along after your thumb
+      stick.ax = x - dx / d * STICK.r; stick.ay = y - dy / d * STICK.r;
+      dx = x - stick.ax; dy = y - stick.ay;
+      stickEl.style.transform = `translate(${stick.ax}px, ${stick.ay}px)`;
+    }
+    knobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    // turning round: once you're pushing one way, coming back just a little from your furthest point
+    // flips you (the stick re-centres just behind your thumb), however far out you'd pushed
+    if (stick.dir > 0) stick.ext = Math.max(stick.ext ?? x, x); else if (stick.dir < 0) stick.ext = Math.min(stick.ext ?? x, x);
+    if (stick.dir && (stick.dir > 0 ? x < stick.ext - STICK.turn : x > stick.ext + STICK.turn)) {
+      stick.ax = x + stick.dir * (STICK.dead + 3); dx = x - stick.ax;
+      stickEl.style.transform = `translate(${stick.ax}px, ${stick.ay}px)`;
+      knobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    }
+    const nd = dx > STICK.dead ? 1 : dx < -STICK.dead ? -1 : 0;
+    if (nd !== stick.dir) stick.ext = x;
+    if (nd && nd !== stick.dir) tapDir(nd);   // two quick pushes the same way sprints, like double-tapping a key
+    stick.dir = nd;
+    touch.d = dy > STICK.down;
+    if (dy > STICK.down && stick.downArmed) { stick.downArmed = false; pressDown(); }
+    else if (dy < STICK.down * 0.45) stick.downArmed = true;
+    if (dy < -STICK.up && stick.upArmed) { stick.upArmed = false; if (L.near && !busy && !racing()) go(L.near); }
+    else if (dy > -STICK.up * 0.45) stick.upArmed = true;
+  });
+  const stickUp = e => {
+    if (e.pointerId !== stick.id) return;
+    if (stick.moved) { swipe.justMoved = true; setTimeout(() => { swipe.justMoved = false; }, 0); }   // a drag isn't a tap
+    stick.id = null; stick.dir = 0; touch.d = false;
+    stickEl.hidden = true;
+  };
+  addEventListener('pointerup', stickUp);
+  addEventListener('pointercancel', stickUp);
+  addEventListener('blur', () => { stick.id = null; stick.dir = 0; touch.d = false; stickEl.hidden = true; });
+
   // Swiping the screen (a finger, or dragging the mouse) moves the character. Drag left or right and
   // he runs that way for as long as you hold; turn the drag around and he turns too. Flick quickly
   // and he dashes a moment after you let go. Swipe up to jump (swipe up again in the same drag for
@@ -1671,6 +1730,7 @@
   viewport.addEventListener('pointerdown', e => {
     // a new press always starts a fresh swipe (so a release we never saw can't leave one stuck)
     if (paused || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.pointerType === 'touch' && TOUCH) { stickDown(e); return; }   // a finger on a phone: the floating stick
     Object.assign(swipe, { id: e.pointerId, x0: e.clientX, y0: e.clientY, ext: e.clientX, low: e.clientY, high: e.clientY, t0: performance.now(), dir: 0, moved: false, flick: 0 });
   });
   viewport.addEventListener('pointermove', e => {
@@ -1729,7 +1789,7 @@
 
   // ---------- physics ----------
   function step(dt) {
-    const sd = swipeDir(dt);   // a swipe steers like an arrow key
+    const sd = stick.id !== null ? stick.dir : swipeDir(dt);   // the stick (or a mouse swipe) steers like an arrow key
     const dir = ((held(['ArrowRight', 'KeyD']) || touch.r || sd > 0) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l || sd < 0) ? 1 : 0);
     const jumpHeld = held(JUMP) || held(UP) || touch.j;
     // a drag steers like a stick: the moment it points somewhere new, he's already going that way
