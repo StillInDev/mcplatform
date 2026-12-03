@@ -528,21 +528,28 @@ html, body {
 #list .list-shots figcaption { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 10px; }
 
 /* ---------- touch controls ---------- */
+/* one big jump button, bottom right; moving is the floating stick (wherever your thumb lands) */
 #touch {
-  position: fixed; left: 0; right: 0; bottom: 0;
-  display: none; justify-content: space-between;
-  padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+  position: fixed; right: 0; bottom: 0;
+  display: none;
+  padding: 0 18px calc(18px + env(safe-area-inset-bottom));
   z-index: 12;
 }
-#touch .pad { display: flex; gap: 12px; }
+#touch .pad { display: flex; }
 #touch button {
-  width: 64px; height: 64px; border-radius: 50%;
-  border: 2px solid var(--paper); background: rgba(23,20,15,.65); color: var(--paper);
-  font-size: 22px;
-  touch-action: none;
+  width: 84px; height: 84px; border-radius: 50%;
+  border: 2px solid var(--paper); background: rgba(23,20,15,.6); color: var(--paper);
+  font: 700 13px var(--mono); letter-spacing: .1em; text-transform: uppercase;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
 }
-#touch button.on { background: var(--accent); }
+#touch button.on { background: var(--accent); transform: scale(.94); }
 @media (hover: none) and (pointer: coarse) { #touch { display: flex; } }
+#stick { position: fixed; left: 0; top: 0; z-index: 11; pointer-events: none; }
+#stick[hidden] { display: none; }
+#stick .ring { position: absolute; left: -46px; top: -46px; width: 92px; height: 92px; border-radius: 50%;
+  border: 2px solid rgba(23,20,15,.35); background: rgba(23,20,15,.06); }
+#stick .knob { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%;
+  background: rgba(23,20,15,.55); border: 2px solid var(--paper); }
 
 /* ---------- the warp: "more soon." pulls you into an endless fall ---------- */
 .block.warp-sign { color: transparent; -webkit-text-stroke: 2px #4b2fa8; text-shadow: 0 0 18px rgba(130, 90, 255, .55); animation: warpglow 2.4s ease-in-out infinite; }
@@ -679,9 +686,9 @@ html, body {
 #player.rolling .foot, #player.rolling .tail { opacity: 0; }
 
 /* info room <-> technical room, in place: the old room falls away, the new one drops in */
-.layer > .fall-off, .walker.fall-off, .monkey.fall-off { animation: falloff .7s cubic-bezier(.55, 0, 1, .45) var(--d, 0ms) forwards !important; pointer-events: none; }
+.layer .fall-off, .walker.fall-off, .monkey.fall-off { animation: falloff .7s cubic-bezier(.55, 0, 1, .45) var(--d, 0ms) forwards !important; pointer-events: none; }
 @keyframes falloff { to { transform: translate(var(--fx), 1100px) rotate(var(--fr)); } }
-.layer > .drop-in { animation: dropin .75s cubic-bezier(.2, 1.25, .45, 1) var(--d, 0ms) backwards !important; }
+.layer .drop-in { animation: dropin .75s cubic-bezier(.2, 1.25, .45, 1) var(--d, 0ms) backwards !important; }
 @keyframes dropin { from { transform: translateY(-1000px) rotate(var(--fr)); } }
 /* the cap flying off his head when you shake it loose */
 .cap-flyoff { position: absolute; width: 48px; z-index: 6; pointer-events: none; animation: capfly 1.3s cubic-bezier(.3, 0, .8, .6) forwards; }
@@ -837,3 +844,5 @@ body.in-attic #touch { display: none !important; }
   #attic .attic-hole { left: 6%; }
   #attic .attic-down { left: calc(6% + 2px); }
 }
+/* words fly as separate pieces (a transform needs them to be boxes while they move) */
+.block > span.fall-off, .block > span.drop-in { display: inline-block; }
