@@ -258,8 +258,13 @@
   // ---------- settings (kept in the attic) and sound ----------
   // Music, sound effects and screen shake, saved in this browser. Music starts off (it's a portfolio,
   // nobody wants a surprise soundtrack); effects and shake start on.
-  const SET = { music: false, sfx: true, shake: true };
+  // Music and effects are volumes, 0 (off) to 8 (full); shake is on or off (it's only in the tunnel).
+  const SET = { music: 0, sfx: 5, shake: false };
   try { Object.assign(SET, JSON.parse(localStorage.getItem('pf-settings') || '{}')); } catch (e) {}
+  if (typeof SET.music === 'boolean') SET.music = SET.music ? 5 : 0;   // older saves were on/off
+  if (typeof SET.sfx === 'boolean') SET.sfx = SET.sfx ? 5 : 0;
+  SET.music = clampN(SET.music); SET.sfx = clampN(SET.sfx);
+  function clampN(v) { return Math.max(0, Math.min(8, Math.round(+v || 0))); }
   const saveSet = () => { try { localStorage.setItem('pf-settings', JSON.stringify(SET)); } catch (e) {} };
 
   // Everything is made on the fly with WebAudio (no sound files): little blips, thuds and chimes for
@@ -273,7 +278,7 @@
         if (!AC) return false;
         ctx = new AC();
         master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
-        fxBus = ctx.createGain(); fxBus.gain.value = 0.9; fxBus.connect(master);
+        fxBus = ctx.createGain(); fxBus.gain.value = fxLevel(); fxBus.connect(master);
         musicBus = ctx.createGain(); musicBus.gain.value = 0.55; musicBus.connect(master);
         noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
         const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -282,6 +287,7 @@
       return true;
     }
     // one note: a waveform gliding from f to f2, a quick attack, an exponential fade
+    const fxLevel = () => 1.1 * SET.sfx / 8, musicLevel = () => 0.75 * SET.music / 8;
     function tone(f, dur, type, vol, f2, at = 0, bus = fxBus) {
       const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
       o.type = type; o.frequency.setValueAtTime(f, t);
@@ -333,7 +339,7 @@
         if (!ensure()) return;
         musicOn = true; next = ctx.currentTime + 0.05; step = 0;
         musicBus.gain.cancelScheduledValues(ctx.currentTime);
-        musicBus.gain.setValueAtTime(0.0001, ctx.currentTime); musicBus.gain.exponentialRampToValueAtTime(0.55, ctx.currentTime + 1.2);
+        musicBus.gain.setValueAtTime(0.0001, ctx.currentTime); musicBus.gain.exponentialRampToValueAtTime(Math.max(0.001, musicLevel()), ctx.currentTime + 1.2);
         timer = setInterval(schedule, 60); schedule();
       } else {
         musicOn = false; clearInterval(timer); timer = null;
@@ -344,6 +350,14 @@
       fx(name, arg) { if (!SET.sfx || !FX[name] || !ensure()) return; try { FX[name](arg); } catch (e) {} },
       music,
       wake() { if (SET.music) music(true); else if (ctx || SET.sfx) ensure(); },
+      // volumes changed (a slider moved): follow them, starting or stopping the music at 0
+      levels() {
+        if (ctx) {
+          fxBus.gain.setTargetAtTime(fxLevel(), ctx.currentTime, 0.05);
+          if (musicOn && SET.music) musicBus.gain.setTargetAtTime(musicLevel(), ctx.currentTime, 0.08);
+        }
+        music(SET.music > 0);
+      },
     };
   })();
   // the first key or tap anywhere wakes the audio (and the music, if it's switched on)
@@ -379,7 +393,6 @@
   // spring bounces you back up with a jiggle.
   function squishLand(k) {
     SND.fx('land', k);
-    if (k >= 0.8) shake(3 + 4 * (k - 0.8) * 5, 0.18);
     me.sx = 1 + 0.5 * k; me.sy = 1 - 0.42 * k;
     me.svx = 0; me.svy = 0;
     me.landHold = 0.07 * k; me.landX = me.sx; me.landY = me.sy;
@@ -1105,15 +1118,17 @@
     viewport.classList.remove('blur');
     root = mk('div', 'layer', world);
     L = { doors: [], art: new Map(), vines: [], bobs: [], width: 2000, near: null, label: '', attic: null };
-    climb = null; if (atticOpen) showAttic(false);
+    climb = null; L.sliders = null; L.shakeBtn = null;
     me.swing = null; me.vineCd = 0; emerge = null; warpIn = null; warpOut = null; portalOut = null;
     endRace();
 
     const tech = !!(p && isTech() && TECH[p.slug]);
-    const spawn = p ? (tech ? buildTech(p) : buildRoom(p)) : buildHub();
+    const attic = inAttic();
+    document.body.classList.toggle('attic-room', attic);
+    const spawn = attic ? buildAttic() : p ? (tech ? buildTech(p) : buildRoom(p)) : buildHub();
     L.width = Math.max(L.width, 2400);
     root.style.width = L.width + 'px';
-    if (!L.attic) addLadder(L.width - 150);   // every room has one too, at its far end
+    if (!L.attic && !attic) addLadder(L.width - 150);   // every room has one too, at its far end
 
     const g = mk('div', 'ground', root);
     g.style.left = '0'; g.style.width = L.width + 'px';
@@ -1173,7 +1188,7 @@
     buildTree(p, tech);
     techBtn.hidden = !tech;
     if (!techDoc.hidden && !tech) openTechDoc(false);
-    document.title = p ? `${p.title} · ${S.name}` : `${S.name} · projects`;
+    document.title = p ? `${p.title} · ${S.name}` : inAttic() ? `settings · ${S.name}` : `${S.name} · projects`;
 
     collect();
     linkBobs();
@@ -1196,6 +1211,7 @@
     requestAnimationFrame(() => fade.classList.add('off'));
     if (pendingJump) { const j = pendingJump; pendingJump = null; jumpTo(j); }   // "Max Chow" clicked in a room
     if (exitTo) { const s = exitTo; exitTo = null; if (!p) outOfDoor(s); }      // left a room by its door
+    arriveFromAttic();                                                          // came back down the hatch
   }
 
   // Leaving a project room by its "← all projects" door: you step out of that project's "info" door
@@ -1283,6 +1299,12 @@
       TREE.timer = setTimeout(() => treeGo(TREE_CYCLE[TREE.hi]), 850);
     });
     Object.assign(TREE, { root, el: tree });
+    if (!p && inAttic()) {   // in the attic: "settings", in its baby blue
+      wrap.append(' / ');
+      const here = mk('button', 'hud-jump here attic', wrap); here.type = 'button'; here.textContent = 'settings';
+      here.title = 'teleport to the attic name';
+      here.addEventListener('click', e => { e.currentTarget.blur(); treeOpen(false); jumpTo('here'); });
+    }
     if (p) {   // in a room: its name after a slash, which teleports you onto the room's title
       wrap.append(' / ');
       const here = mk('button', 'hud-jump here', wrap); here.type = 'button';
@@ -1320,7 +1342,7 @@
   // the ladder is hauled up through the hatch with you on it, into the attic, where the settings are
   // big buttons on the wall next to you. "climb down" (or Esc) lowers you back down.
   const LADDER = { w: 46, bottom: 664, up: 1.0, down: 0.7 };   // bottom: you have to jump to reach it
-  let atticOpen = false, climb = null;
+  let climb = null;
   function addLadder(x) {
     const hatch = mk('div', 'hatch', root); hatch.style.left = (x - 14) + 'px';
     const el = mk('div', 'ladder', root); el.style.left = x + 'px'; el.style.height = LADDER.bottom + 'px';
@@ -1360,77 +1382,155 @@
     me.y = c.y0 - lift;
     me.el.style.opacity = me.y + me.h < 6 ? '0' : '1';   // through the hatch, out of sight
     if (c.t < dur) return;
-    if (c.dir > 0) { climb = { ...c, done: true }; showAttic(true); }
+    if (c.dir > 0) { climb = { ...c, done: true }; goAttic(); }
     else {   // back down: let go at the bottom and drop to the floor
       climb = null; busy = false; me.el.style.opacity = '1'; a.away = true;
       me.vy = 0; me.ground = false; me.y = c.y0;
     }
   }
-  const atticEl = mk('div', '', document.body); atticEl.id = 'attic'; atticEl.hidden = true;
-  atticEl.setAttribute('role', 'dialog'); atticEl.setAttribute('aria-label', 'Settings (the attic)');
-  atticEl.innerHTML = `
-    <div class="attic-slope l"></div><div class="attic-slope r"></div>
-    <div class="attic-window"><i></i></div>
-    <div class="attic-floor"></div>
-    <div class="attic-hole"><div class="attic-ladder-top"></div></div>
-    <div class="attic-board">
-      <h2>the attic <small>settings</small></h2>
-      <div class="attic-buttons">
-        <button type="button" data-set="music"><span class="lamp"></span><span class="nm">music</span><span class="st"></span></button>
-        <button type="button" data-set="sfx"><span class="lamp"></span><span class="nm">sound effects</span><span class="st"></span></button>
-        <button type="button" data-set="shake"><span class="lamp"></span><span class="nm">screen shake</span><span class="st"></span></button>
-      </div>
-      <p class="attic-more">more switches up here soon.</p>
-    </div>
-    <div class="attic-ninja"><div class="foot a"></div><div class="foot b"></div><div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div></div>
-    <button type="button" class="attic-down">climb down ↓</button>`;
-  const atticBtns = [...atticEl.querySelectorAll('[data-set]')];
-  function atticPaint() {
-    for (const b of atticBtns) {
-      const on = !!SET[b.dataset.set];
-      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-      b.querySelector('.st').textContent = on ? 'on' : 'off';
-    }
+  // Up the ladder: remember where you came from, and go to the attic (#/attic)
+  function goAttic() {
+    try { sessionStorage.setItem('atticFrom', location.hash && location.hash !== '#/attic' ? location.hash : '#/'); } catch (e) {}
+    fade.classList.remove('off');
+    setTimeout(() => { location.hash = '#/attic'; }, 300);
   }
-  atticBtns.forEach(b => b.addEventListener('click', () => {
-    const k = b.dataset.set;
-    SET[k] = !SET[k]; saveSet(); atticPaint();
-    if (k === 'music') SND.music(SET.music);
-    if (k === 'sfx' && SET.sfx) SND.fx('toggle', true);
-    else if (k !== 'sfx') SND.fx('toggle', SET[k]);
-    if (k === 'shake' && SET.shake) { shakeEl(atticEl); }
-    b.classList.remove('pressed'); void b.offsetWidth; b.classList.add('pressed');
-  }));
-  // the attic's own little jolt when you switch shake back on, so you can feel it
-  function shakeEl(el) { el.classList.remove('jolt'); void el.offsetWidth; el.classList.add('jolt'); }
-  atticEl.querySelector('.attic-down').addEventListener('click', () => closeAttic());
-  function showAttic(on) {
-    atticOpen = on;
-    atticPaint();
-    document.body.classList.toggle('in-attic', on);
-    if (on) {
-      atticEl.hidden = false;
-      requestAnimationFrame(() => atticEl.classList.add('shown'));
-      setTimeout(() => { const b = atticBtns[0]; if (b && atticOpen) b.focus({ preventScroll: true }); }, 350);
-    } else {
-      atticEl.classList.remove('shown');
-      setTimeout(() => { if (!atticOpen) atticEl.hidden = true; }, 320);
-    }
-  }
-  function closeAttic() {
-    if (!atticOpen) return;
-    showAttic(false);
-    SND.fx('creak');
-    if (climb) { climb = { dir: -1, t: 0, y0: climb.y0 }; }
-    else busy = false;
-  }
-  // from the map: straight up into the attic of wherever you are (the ladder's already hauled up)
+  // from the map: straight up into the attic (the same as climbing, without the climb)
   function openAtticFromMap() {
-    if (busy || paused || dive || emerge || warpIn || fallG || !L.attic) return;
-    SND.fx('tp');
-    startClimb(true);
+    if (inAttic() || busy || paused || dive || emerge || warpIn || fallG) return;
+    busy = true; SND.fx('tp'); goAttic();
   }
+  // down the hatch: back to where you came up, hanging off the bottom of that ladder as it lowers
+  function leaveAttic() {
+    let back = '#/';
+    try { back = sessionStorage.getItem('atticFrom') || '#/'; sessionStorage.setItem('atticBack', '1'); } catch (e) {}
+    location.hash = back;
+  }
+  function arriveFromAttic() {
+    let flag = null;
+    try { flag = sessionStorage.getItem('atticBack'); sessionStorage.removeItem('atticBack'); } catch (e) {}
+    if (!flag || !L.attic) return;
+    const a = L.attic;
+    me.x = a.x + LADDER.w / 2 - me.w / 2; me.face = 1;
+    busy = true; SND.fx('creak');
+    climb = { dir: -1, t: 0, y0: LADDER.bottom - me.h - 30 };
+    updateClimb(0);
+    cam = camTarget();
+  }
+  const inAttic = () => location.hash === '#/attic';
 
+  // ---------- the attic itself: a little room you can run and jump around in ----------
+  // Rafters overhead, round windows in the gables, crates to jump off. The settings are things you
+  // play with: music and sound effects are sliders, a block on a rail along the floor that you push
+  // (run into it from the left to push it right, from the right to push it back); where it stops,
+  // out of 8, is the volume. Screen shake is a big button in the floor: jump on it to flip it.
+  // The hatch you came up through takes you back down (↓, ↑, or click it).
+  const ATTIC = { width: 2700, knob: 46, steps: 8 };
+  function buildAttic() {
+    const W = ATTIC.width;
+    L.width = W;
+    deco('attic-wall', 0, -600, '', false).style.width = W + 'px';
+    for (let gx = 0; gx < W; gx += 900) {   // the roof: an A-frame every 900px, a round window in each gable
+      const g = deco('attic-gable', gx, -600, '', false);
+      g.style.width = '900px';
+      deco('attic-window', gx + 390, 40, '<i></i>', false);
+    }
+    deco('attic-bulb', 1240, -600, '<i></i>', false);
+    deco('attic-bulb', 2120, -600, '<i></i>', false);
+    // the hatch in the floor, the ladder poking up out of it: the way back down
+    const hx = 150;
+    const hatch = deco('attic-exit', hx, GROUND - 10, '<div class="hole"></div><div class="rungs"></div><div class="prompt">↓ climb down</div>', false);
+    hatch.dataset.door = L.doors.length;
+    L.doors.push({ x: hx, w: 120, floor: GROUND, el: hatch, go: leaveAttic, down: true });
+    // the room's name up on the wall (the words are platforms, like everywhere else)
+    const title = text({ x: 360, y: 250, size: 88, cls: 'display attic-title', text: 'the attic' });
+    L.jumpTo = { here: title.querySelector('.word') };
+    text({ x: 366, y: 372, size: 15, cls: 'mono ghost', solid: false, text: 'settings · push the sliders · jump on the button' });
+    // crates (solid: stand on them, cling to their sides) and a couple of shelves
+    const crate = (x, w, h, y) => {
+      const c = mk('div', 'ledge solid crate', root);
+      Object.assign(c.style, { left: x + 'px', top: (y ?? GROUND - h) + 'px', width: w + 'px', height: h + 'px' });
+      return c;
+    };
+    crate(470, 72, 72); crate(542, 72, 72); crate(506, 64, 64, GROUND - 136);
+    crate(1530, 80, 80); crate(1556, 56, 56, GROUND - 136);
+    crate(2420, 90, 90); crate(2510, 70, 70); crate(2445, 60, 60, GROUND - 150);
+    const shelf = (x, w, y) => { const e = mk('div', 'ledge attic-shelf', root); Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px' }); };
+    shelf(760, 170, 560); shelf(1250, 150, 470); shelf(1960, 170, 560);
+    // the sliders and the button
+    L.sliders = [slider('music', 'music', 900, 1420), slider('sfx', 'sound effects', 1680, 2200)];
+    L.shakeBtn = floorButton(2270);
+    L.label = 'the attic  ·  settings  ·  ↓ on the hatch to climb back down';
+    return hx + 150;
+  }
+  // a volume slider: a rail from x0 to x1 (the knob's left edge), a knob block on it, and a board
+  // above showing the 8 steps filled up to where the knob sits
+  function slider(key, label, x0, x1) {
+    const K = ATTIC.knob, step = (x1 - x0) / ATTIC.steps;
+    const rail = deco('attic-rail', x0, GROUND - 8, '', false); rail.style.width = (x1 - x0 + K) + 'px';
+    const board = deco('attic-board', x0, GROUND - 210, `<div class="nm">${label}</div><div class="bar">${'<i></i>'.repeat(ATTIC.steps)}</div><div class="val"></div>`, false);
+    board.style.width = (x1 - x0 + K) + 'px';
+    const knob = deco('attic-knob', x0, GROUND - K, '<i></i>', false);
+    const sl = { key, x0, x1, step, x: x0 + SET[key] * step, knob, board, segs: [...board.querySelectorAll('.bar i')], val: board.querySelector('.val'), touched: false, last: SET[key] };
+    paintSlider(sl);
+    return sl;
+  }
+  function paintSlider(sl) {
+    sl.knob.style.left = sl.x + 'px';
+    const v = SET[sl.key];
+    sl.segs.forEach((seg, i) => seg.classList.toggle('on', i < v));
+    sl.val.textContent = v ? v + ' / 8' : 'off';
+  }
+  // the shake button: a big round button set into the floor; landing on it flips the setting
+  function floorButton(x) {
+    const el = deco('attic-button', x, GROUND - 22, '<div class="cap"></div><div class="lamp"></div><div class="nm">screen shake</div><div class="st"></div>', false);
+    el.style.pointerEvents = 'auto';
+    const b = { x, w: 110, el, on: false };
+    el.addEventListener('click', () => flipShake(b));
+    paintShake(b);
+    return b;
+  }
+  function paintShake(b) {
+    b.el.classList.toggle('lit', !!SET.shake);
+    b.el.querySelector('.st').textContent = SET.shake ? 'on · in the tunnel' : 'off';
+  }
+  function flipShake(b) {
+    SET.shake = !SET.shake; saveSet(); paintShake(b); syncListSettings();
+    SND.fx('toggle', SET.shake);
+    b.el.classList.remove('press'); void b.el.offsetWidth; b.el.classList.add('press');
+  }
+  // every frame in the attic: pushing the slider knobs, and standing on the button
+  function atticStep(dt) {
+    const K = ATTIC.knob;
+    for (const sl of L.sliders) {
+      const overlapY = me.y + me.h > GROUND - K + 6;
+      const overlapX = me.x + me.w > sl.x && me.x < sl.x + K;
+      let pushing = false;
+      if (overlapY && overlapX && !busy) {
+        pushing = true;
+        if (me.x + me.w / 2 < sl.x + K / 2) {          // you're on its left: it goes right
+          sl.x = me.x + me.w;
+          if (sl.x > sl.x1) { sl.x = sl.x1; me.x = sl.x - me.w; me.vx = Math.min(me.vx, 0); }
+        } else {                                       // on its right: it goes left
+          sl.x = me.x - K;
+          if (sl.x < sl.x0) { sl.x = sl.x0; me.x = sl.x + K; me.vx = Math.max(me.vx, 0); }
+        }
+        me.vx *= Math.pow(0.04, dt);                   // it's heavy: pushing slows you down
+      }
+      // let go and it settles onto the nearest step
+      if (!pushing) { const tgt = sl.x0 + Math.round((sl.x - sl.x0) / sl.step) * sl.step; sl.x += (tgt - sl.x) * Math.min(1, dt * 14); }
+      const v = clampN((sl.x - sl.x0) / sl.step);
+      if (v !== SET[sl.key]) { SET[sl.key] = v; saveSet(); SND.levels(); SND.fx('tick'); syncListSettings(); }
+      sl.knob.classList.toggle('pushed', pushing);
+      paintSlider(sl);
+    }
+    const b = L.shakeBtn;
+    if (b) {
+      const onIt = me.ground && !me.on && me.x + me.w > b.x + 14 && me.x < b.x + b.w - 14;
+      if (onIt && !b.on) flipShake(b);
+      b.on = onIt;
+      b.el.classList.toggle('down', onIt);
+    }
+  }
   // Work out where every word/image sits in world coordinates.
   function worldPos(e) { let x = 0, y = 0; while (e && e !== world) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return { x, y }; }
   function collect() {
@@ -1536,6 +1636,7 @@
   }
   function pressDown() {
     if (me.swing) { letGo(false); return; }
+    if (!busy && L.near && L.near.down) { go(L.near); return; }   // the attic's hatch: down you go
     if (!busy && !me.ground && !me.plunge && !(me.cling > 0 && me.wall !== 0)) { startPlunge(); return; }
     // standing on "Max" or "Chow" in the hub: ↓ starts (or restarts) that word's race instead of dropping through
     if (L.raceStarts && me.ground && me.on) {
@@ -1901,7 +2002,6 @@
   addEventListener('keydown', e => {
     if (!L) return;   // a key pressed before the first level has loaded
     if (TREE.open && e.code === 'Escape') { treeOpen(false); return; }
-    if (atticOpen) { if (e.code === 'Escape' || e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); closeAttic(); } return; }
     if (fallG) {   // falling: arrows steer, Esc leaves
       if (e.code === 'Escape') leaveFall();
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
@@ -2376,6 +2476,7 @@
     if (dive) updateDive(dt);
     if (emerge) updateEmerge(dt);
     if (climb && !climb.done) updateClimb(dt);
+    if (!paused && L.sliders) atticStep(dt);
     if (L.vines.length) updateVines(dt, now / 1000);
 
     // which door are we in front of? Standing at it, or anywhere in front of it in mid-air (then ↑
@@ -2589,6 +2690,40 @@
     mk('div', 'meta', li).textContent = meta(p);
     mk('p', '', li).textContent = p.short || p.blurb;
   });
+  // Settings, under the projects: the same three as the attic, as plain controls (music and effects
+  // 0–8, shake on/off). Changing them here or in the attic changes both.
+  const listSet = {};
+  {
+    mk('h2', 'list-section', listHome).textContent = 'settings';
+    const box = mk('div', 'list-settings', listHome);
+    for (const [key, label] of [['music', 'music'], ['sfx', 'sound effects']]) {
+      const row = mk('label', 'list-set', box);
+      mk('span', 'nm', row).textContent = label;
+      const r = mk('input', '', row); r.type = 'range'; r.min = 0; r.max = 8; r.step = 1;
+      const v = mk('span', 'val', row);
+      r.addEventListener('input', () => { SET[key] = clampN(r.value); saveSet(); SND.levels(); syncListSettings(); syncAtticSettings(); });
+      listSet[key] = { r, v };
+    }
+    const row = mk('label', 'list-set', box);
+    mk('span', 'nm', row).textContent = 'screen shake';
+    const c = mk('input', '', row); c.type = 'checkbox';
+    const v = mk('span', 'val', row);
+    c.addEventListener('change', () => { SET.shake = c.checked; saveSet(); syncListSettings(); syncAtticSettings(); });
+    listSet.shake = { c, v };
+    mk('p', 'list-set-note', box).textContent = 'or climb the ladder to the attic and set them in the game. screen shake is only in the warp tunnel for now.';
+  }
+  function syncListSettings() {
+    for (const k of ['music', 'sfx']) { listSet[k].r.value = SET[k]; listSet[k].v.textContent = SET[k] ? SET[k] + ' / 8' : 'off'; }
+    listSet.shake.c.checked = !!SET.shake; listSet.shake.v.textContent = SET.shake ? 'on' : 'off';
+  }
+  // the attic's sliders and button follow changes made in the text view
+  function syncAtticSettings() {
+    if (!L || !L.sliders) return;
+    for (const sl of L.sliders) { sl.x = sl.x0 + SET[sl.key] * sl.step; paintSlider(sl); }
+    if (L.shakeBtn) paintShake(L.shakeBtn);
+  }
+  syncListSettings();
+
   // A project's info slide: name, year and tags, the full description, a play button, and its screenshots.
   function showInfo(p) {
     listInfo.innerHTML = '';
