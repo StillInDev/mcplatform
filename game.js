@@ -434,7 +434,8 @@
       word.style.left = Math.max(8, 40 + pw / 2 - word.offsetWidth / 2) + 'px';
       doorX = Math.max(40 + pw + 60, word.offsetLeft + word.offsetWidth + 20);
     }
-    door({ x: doorX, label: '← all projects', go: () => { location.hash = '#/'; } });
+    // back to the hub, stepping out of this project's own "info" door up on its island
+    door({ x: doorX, label: '← all projects', go: () => { exitTo = p.slug; location.hash = '#/'; } });
     const spawnX = doorX + 96;
     capPickup(p, doorX + 120);   // the graduation cap: the technical version
     const tx = doorX + 200;
@@ -936,6 +937,18 @@
     cam = camTarget();
     requestAnimationFrame(() => fade.classList.add('off'));
     if (pendingJump) { const j = pendingJump; pendingJump = null; jumpTo(j); }   // "Max Chow" clicked in a room
+    if (exitTo) { const s = exitTo; exitTo = null; if (!p) outOfDoor(s); }      // left a room by its door
+  }
+
+  // Leaving a project room by its "← all projects" door: you step out of that project's "info" door
+  // up on its island in the hub (instead of landing on the floor under its painting).
+  let exitTo = null;
+  function outOfDoor(slug) {
+    const d = L.doors.find(d => d.slug === slug);
+    if (!d) return;
+    Object.assign(me, { x: d.x + d.w / 2 - me.w / 2, y: d.floor - me.h - 1, vx: 0, vy: 0, ground: false, on: null, face: 1 });
+    dust(me.x + me.w / 2, d.floor, 7);
+    cam = camTarget();
   }
 
   // Teleport: the character vanishes in a puff and pops in standing on the target word, and the camera
