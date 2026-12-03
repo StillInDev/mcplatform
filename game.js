@@ -447,10 +447,10 @@
       painting(p, 40, pw, ph);
       const word = text({ x: 0, y: 740 - ph - 132, size: 96, cls: 'outline', text: (p.verb || 'visit').toUpperCase() });
       word.style.left = Math.max(8, 40 + pw / 2 - word.offsetWidth / 2) + 'px';
-      doorX = Math.max(40 + pw + 60, word.offsetLeft + word.offsetWidth + 20);
+      doorX = Math.max(40 + pw + 150, word.offsetLeft + word.offsetWidth + 110);   // a clear gap between the painting and the door
     }
     // back to the hub, stepping out of this project's own "info" door up on its island
-    door({ x: doorX, label: '← all projects', go: () => { exitTo = p.slug; location.hash = '#/'; } });
+    door({ x: doorX, label: 'all projects', go: () => { exitTo = p.slug; location.hash = '#/'; } });
     const spawnX = doorX + 96;
     capPickup(p, doorX + 120);   // the graduation cap: the technical version
     const tx = doorX + 200;
@@ -459,7 +459,8 @@
     // on a narrow screen (a phone held upright, ~600px of the world across) the name and description
     // shrink to fit across the view, so you can read them without walking back and forth
     const narrow = innerWidth / scale < 1000;
-    const desc = text({ x: tx, bottom: 762, w: narrow ? 500 : 700, size: narrow ? 25 : 27, lh: 2.3, cls: 'para', text: p.blurb });
+    const RAISE = 80;   // lifts the name, description and screenshots so the room sits nearer the middle of the screen
+    const desc = text({ x: tx, bottom: 762 - RAISE, w: narrow ? 500 : 700, size: narrow ? 25 : 27, lh: 2.3, cls: 'para', text: p.blurb });
     const title = text({ x: tx, y: 0, size: narrow ? 78 : 110, cls: 'display', color: p.color, text: p.title });
     L.jumpTo = { here: title.querySelector('.word') };   // the top-left title's project name teleports you onto it
     title.style.top = (desc.offsetTop - title.offsetHeight - 4) + 'px';
@@ -469,15 +470,15 @@
     // that you can always walk underneath, and the gaps between them are wall-jump shafts.
     const picX = Math.max(right(desc), right(title)) + 140;
     if (theme.front) theme.front(picX);
-    const main = p.portrait ? { w: 210, h: 420, y: 300 } : { w: 440, h: 254, y: 470 };
+    const main = p.portrait ? { w: 210, h: 420, y: 300 - RAISE } : { w: 440, h: 254, y: 470 - RAISE };
     text({ x: picX, y: main.y - 30, size: 15, cls: 'mono ghost', solid: false, text: 'screenshot ↓' });
-    text({ x: picX - 250, y: 250, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
+    text({ x: picX - 250, y: 250 - RAISE, size: 13, cls: 'mono ghost', solid: false, text: 'hold → into a screenshot to cling, ↑ to leap off' });
     const img = pic({ x: picX, y: main.y, w: main.w, h: main.h, src: p.image, deal: p.deal, color: p.color, alt: p.title, cls: 'solid' });
 
     let end = right(img);
     (p.shots || []).forEach((s, i) => {
       const w = s.portrait ? 150 : 340, h = s.portrait ? 290 : 212;
-      const top = i % 2 ? 360 : 460;
+      const top = (i % 2 ? 360 : 460) - RAISE;
       const sx = end + 120;
       text({ x: sx, y: top - 28, size: 13, cls: 'mono ghost', solid: false, text: s.cap });
       pic({ x: sx, y: top, w, h, src: s.src, color: p.color, alt: s.cap, cls: 'solid' });
@@ -2473,7 +2474,7 @@
   // decisions. He keeps the cap on in there. "tech doc" (top right) opens the same thing as a
   // write-up to read. The content lives in tech.js.
   const TECH = window.TECH || {};
-  const AG = { colW: 330, rowY: [0, 140, 280], w: 290, h: 64 };   // diagram grid: box spacing and size
+  const AG = { colW: 400, rowY: [0, 128, 256, 384, 512], w: 290, h: 64 };   // diagram grid: rows run top (where it starts) down to the backend
   const isTech = () => /^#\/p\/[\w-]+\/tech/.test(location.hash);
   const nodeBox = (n) => ({ x: n.col * AG.colW, y: AG.rowY[n.row] || 0, w: AG.w, h: AG.h });
   // where the line between two boxes leaves one box and enters the other
@@ -2495,9 +2496,19 @@
     for (const [f, to, label] of T.edges) {
       const a = byId[f], b = byId[to];
       if (!a || !b) continue;
-      const [x1, y1, x2, y2] = edgeEnds(a, b);
+      let [x1, y1, x2, y2] = edgeEnds(a, b);
+      // two arrows between the same pair (there and back): nudge each to its own side so both show,
+      // and put each one's label out on its own side too
+      let lx = (x1 + x2) / 2, ly = (y1 + y2) / 2 - 7, anchor = 'middle';
+      if (T.edges.some(([f2, t2]) => f2 === to && t2 === f)) {
+        const len = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / len * 9, ny = (x2 - x1) / len * 9;
+        x1 += nx; x2 += nx; y1 += ny; y2 += ny;
+        lx = (x1 + x2) / 2 + nx * 0.8; ly = (y1 + y2) / 2 + ny * 0.8 + 4;
+        anchor = Math.abs(nx) < 2 ? 'middle' : nx < 0 ? 'end' : 'start';
+        if (anchor === 'middle') ly += ny > 0 ? 10 : -6;
+      }
       s += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="3" marker-end="url(#ah-${color.slice(1)})"/>`;
-      if (label) s += `<text class="edge-label" x="${((x1 + x2) / 2).toFixed(1)}" y="${((y1 + y2) / 2 - 7).toFixed(1)}" text-anchor="middle">${esc(label)}</text>`;
+      if (label) s += `<text class="edge-label" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}">${esc(label)}</text>`;
     }
     if (withBoxes) for (const n of T.nodes) {
       const r = nodeBox(n);
@@ -2548,7 +2559,7 @@
   function buildTech(p) {
     const T = TECH[p.slug];
     deco('blueprint', 0, 0, '', false);
-    door({ x: 40, label: '← info', go: () => { location.hash = '#/p/' + p.slug; } });
+    door({ x: 40, label: 'info', go: () => { location.hash = '#/p/' + p.slug; } });
     const spawnX = 150;
     const tx = 240;
     // front: the stack, the name, "under the hood", and a summary whose words climb like a ladder
@@ -2561,8 +2572,10 @@
     const stack = text({ x: tx + 2, y: title.offsetTop - 30, size: 14, cls: 'mono', text: T.stack.join('  ·  ') });
 
     // the architecture: boxes to stand on, arrows for what flows between them
-    const x0 = Math.max(right(sum), right(title), right(stack)) + 200, y0 = 380;
-    text({ x: x0, y: y0 - 70, size: 15, cls: 'mono ghost', solid: false, text: 'architecture  →  stand on the parts, follow the arrows' });
+    const x0 = Math.max(right(sum), right(title), right(stack)) + 200;
+    // the bottom row always ends just above the floor, so a shorter diagram can still be climbed from it
+    const y0 = 206 + (AG.rowY.length - 1 - Math.max(...T.nodes.map(n => n.row))) * (AG.rowY[1] - AG.rowY[0]);
+    text({ x: x0, y: y0 - 64, size: 15, cls: 'mono ghost', solid: false, text: 'architecture  ↓  starts at the top, works down to the backend' });
     const svgWrap = mk('div', 'arch-wrap', root);
     svgWrap.style.left = x0 + 'px'; svgWrap.style.top = y0 + 'px';
     svgWrap.innerHTML = archSVG(T, p.color, false);
