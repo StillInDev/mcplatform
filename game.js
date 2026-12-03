@@ -2486,7 +2486,7 @@
   // decisions. He keeps the cap on in there. "tech doc" (top right) opens the same thing as a
   // write-up to read. The content lives in tech.js.
   const TECH = window.TECH || {};
-  const AG = { colW: 330, rowY: [0, 140, 280], w: 290, h: 64 };   // diagram grid: box spacing and size
+  const AG = { colW: 400, rowY: [0, 128, 256, 384, 512], w: 290, h: 64 };   // diagram grid: rows run top (where it starts) down to the backend
   const isTech = () => /^#\/p\/[\w-]+\/tech/.test(location.hash);
   const nodeBox = (n) => ({ x: n.col * AG.colW, y: AG.rowY[n.row] || 0, w: AG.w, h: AG.h });
   // where the line between two boxes leaves one box and enters the other
@@ -2508,9 +2508,19 @@
     for (const [f, to, label] of T.edges) {
       const a = byId[f], b = byId[to];
       if (!a || !b) continue;
-      const [x1, y1, x2, y2] = edgeEnds(a, b);
+      let [x1, y1, x2, y2] = edgeEnds(a, b);
+      // two arrows between the same pair (there and back): nudge each to its own side so both show,
+      // and put each one's label out on its own side too
+      let lx = (x1 + x2) / 2, ly = (y1 + y2) / 2 - 7, anchor = 'middle';
+      if (T.edges.some(([f2, t2]) => f2 === to && t2 === f)) {
+        const len = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / len * 9, ny = (x2 - x1) / len * 9;
+        x1 += nx; x2 += nx; y1 += ny; y2 += ny;
+        lx = (x1 + x2) / 2 + nx * 0.8; ly = (y1 + y2) / 2 + ny * 0.8 + 4;
+        anchor = Math.abs(nx) < 2 ? 'middle' : nx < 0 ? 'end' : 'start';
+        if (anchor === 'middle') ly += ny > 0 ? 10 : -6;
+      }
       s += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="3" marker-end="url(#ah-${color.slice(1)})"/>`;
-      if (label) s += `<text class="edge-label" x="${((x1 + x2) / 2).toFixed(1)}" y="${((y1 + y2) / 2 - 7).toFixed(1)}" text-anchor="middle">${esc(label)}</text>`;
+      if (label) s += `<text class="edge-label" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}">${esc(label)}</text>`;
     }
     if (withBoxes) for (const n of T.nodes) {
       const r = nodeBox(n);
@@ -2574,8 +2584,10 @@
     const stack = text({ x: tx + 2, y: title.offsetTop - 30, size: 14, cls: 'mono', text: T.stack.join('  ·  ') });
 
     // the architecture: boxes to stand on, arrows for what flows between them
-    const x0 = Math.max(right(sum), right(title), right(stack)) + 200, y0 = 380;
-    text({ x: x0, y: y0 - 70, size: 15, cls: 'mono ghost', solid: false, text: 'architecture  →  stand on the parts, follow the arrows' });
+    const x0 = Math.max(right(sum), right(title), right(stack)) + 200;
+    // the bottom row always ends just above the floor, so a shorter diagram can still be climbed from it
+    const y0 = 206 + (AG.rowY.length - 1 - Math.max(...T.nodes.map(n => n.row))) * (AG.rowY[1] - AG.rowY[0]);
+    text({ x: x0, y: y0 - 64, size: 15, cls: 'mono ghost', solid: false, text: 'architecture  ↓  starts at the top, works down to the backend' });
     const svgWrap = mk('div', 'arch-wrap', root);
     svgWrap.style.left = x0 + 'px'; svgWrap.style.top = y0 + 'px';
     svgWrap.innerHTML = archSVG(T, p.color, false);

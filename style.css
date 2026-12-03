@@ -671,3 +671,5 @@ html, body {
 #race-clock.late { background: var(--accent); color: var(--paper); animation: clockpulse 1s ease-in-out infinite; }
 @keyframes clockpulse { 50% { transform: translateX(-50%) scale(1.08); } }
 @media (max-width: 640px) { #race-clock { top: 62px; font-size: 16px; } }
+/* the tech doc's diagram shrinks to fit the column instead of scrolling sideways */
+#techdoc .td-arch svg { display: block; width: 100%; height: auto; max-width: 1130px; margin: 0 auto; }
