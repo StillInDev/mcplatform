@@ -1530,6 +1530,14 @@
       return { el: e, x: x + (isWord ? 2 : 0), w: e.offsetWidth - (isWord ? 4 : 0), y: y + (isWord ? Math.round(h * 0.22) : 0),
                h, solid: e.classList.contains('solid') };
     });
+    // words side by side on one line are one walkway: stretch each word over the space to the next,
+    // so walking along a line (like "Max Chow") never drops you through the gap between two words
+    for (let i = 0; i + 1 < platforms.length; i++) {
+      const a = platforms[i], b = platforms[i + 1];
+      if (!a.el.classList.contains('word') || !b.el.classList.contains('word') || a.el.parentNode !== b.el.parentNode) continue;
+      const gap = b.x - (a.x + a.w);
+      if (a.y === b.y && gap > 0 && gap < a.h * 0.6) a.w += gap;
+    }
     solids = platforms.filter(p => p.solid);
     if (L.cap) Object.assign(L.cap, { x: L.cap.el.offsetLeft, y: L.cap.el.offsetTop, w: L.cap.el.offsetWidth, h: L.cap.el.offsetHeight });
     holes = [...L.art].map(([el, info]) => ({ el, ...worldPos(el), w: el.offsetWidth, h: el.offsetHeight, slug: info.slug, go: info.go,
