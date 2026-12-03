@@ -15,6 +15,7 @@
               sprint: 1.4,      // double-tap a direction on the ground: top speed x this while you hold it
               tapGap: 0.28 };   // seconds between the two taps
 
+  const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;   // a phone or tablet
   const world = document.getElementById('world');
   const below = document.getElementById('below');
   const hudTitle = document.getElementById('hud-title');
@@ -136,12 +137,19 @@
   function buildHub() {
     const n = S.projects.length;
 
-    ['← →  move', 'space  jump, twice', '↓  drop down', 'jump into a painting'].forEach((t, i) =>
-      text({ x: 36, y: 610 + i * 26, size: 14, cls: 'mono ghost', solid: false, text: t }));
-
-    const tag = text({ x: 250, bottom: 760, w: 440, size: 28, lh: 2.35, cls: 'para', text: S.tagline });
+    // On a narrow screen (a phone held upright, ~600px of the world across) everything you see first
+    // stacks in one column under the name: the tagline lines up under it, and the control hints move
+    // up into the empty sky above it, instead of off to the sides where they'd be cut off.
+    const narrow = innerWidth / scale < 1000;
+    const tag = text({ x: narrow ? 150 : 250, bottom: 760, w: 440, size: 28, lh: 2.35, cls: 'para', text: S.tagline });
     const name = text({ x: 150, y: 0, size: 96, cls: 'display', text: S.name });
     name.style.top = (tag.offsetTop - 150) + 'px';
+
+    // control hints: the keys on a computer, the on-screen buttons on a phone
+    (TOUCH ? ['◀ ▶  move  ·  or swipe', '▲  jump, twice', '▼  drop down', 'jump into a painting']
+           : ['← →  move', 'space  jump, twice', '↓  drop down', 'jump into a painting']).forEach((t, i) =>
+      narrow ? text({ x: 156, y: name.offsetTop - 150 + i * 24, size: 15, cls: 'mono ghost', solid: false, text: t })
+             : text({ x: 36, y: 610 + i * 26, size: 14, cls: 'mono ghost', solid: false, text: t }));
     // two races start from the name: stand on "Max" or "Chow" and press ↓. Each shows its own
     // recent / best line above its word (Chow's sits a line higher so the two don't run together).
     const [maxW, chowW] = name.querySelectorAll('.word');
@@ -210,6 +218,13 @@
     L.notes.push({ x: 1080, text: secretsText(), id: 'secrets' });
 
     for (const [el, info] of L.art) if (info.slug === lastSlug) return el.offsetLeft + el.offsetWidth / 2 - me.w / 2;
+    // On a narrow screen (a phone held upright) the view is only ~600px of the world wide, so start
+    // a little further right, where the camera frames the whole name instead of cutting it off.
+    const viewW = innerWidth / scale;
+    if (viewW < 1000) {
+      const nameC = name.offsetLeft + name.offsetWidth / 2;
+      return Math.max(80, nameC - viewW / 2 + viewW * CAM_LEAD - me.w / 2 - CAM_LOOK);
+    }
     return 80;
   }
 
@@ -441,8 +456,11 @@
     const tx = doorX + 200;
 
     // tags, then the project name, stacked above the description (whose last line sits near the floor)
-    const desc = text({ x: tx, bottom: 762, w: 700, size: 27, lh: 2.3, cls: 'para', text: p.blurb });
-    const title = text({ x: tx, y: 0, size: 110, cls: 'display', color: p.color, text: p.title });
+    // on a narrow screen (a phone held upright, ~600px of the world across) the name and description
+    // shrink to fit across the view, so you can read them without walking back and forth
+    const narrow = innerWidth / scale < 1000;
+    const desc = text({ x: tx, bottom: 762, w: narrow ? 500 : 700, size: narrow ? 25 : 27, lh: 2.3, cls: 'para', text: p.blurb });
+    const title = text({ x: tx, y: 0, size: narrow ? 78 : 110, cls: 'display', color: p.color, text: p.title });
     L.jumpTo = { here: title.querySelector('.word') };   // the top-left title's project name teleports you onto it
     title.style.top = (desc.offsetTop - title.offsetHeight - 4) + 'px';
     text({ x: tx + 2, y: title.offsetTop - 26, size: 17, cls: 'mono', text: [p.year, ...(p.tags || [])].join(' · ') });
@@ -468,6 +486,8 @@
     L.width = Math.max(end + 260, 2400);   // load() never makes a level narrower than 2400; scenery must reach the end
     if (theme.floor) theme.floor(L.width);
     L.label = `${p.title}  ·  ${p.url ? 'jump into the painting to ' + (p.verb || 'visit') : 'back door is on the left'}`;
+    // narrow screen: start where the camera frames the painting, its PLAY and the door from the left edge
+    if (narrow) return Math.min(spawnX, 20 + (innerWidth / scale) * CAM_LEAD - me.w / 2 - CAM_LOOK);
     return spawnX;
   }
 
@@ -844,6 +864,7 @@
   function load() {
     const p = currentProject();
     document.documentElement.style.setProperty('--accent', p ? p.color : S.accent);
+    resize();   // the scale first: the hub picks where you start from how much of the world fits
     world.innerHTML = '';
     dive = null; leaving = false;
     viewport.classList.remove('blur');
@@ -1691,13 +1712,16 @@
   }
 
   // ---------- camera ----------
+  const CAM_LEAD = 0.42, CAM_LOOK = 50;   // the ninja sits 42% of the way across, the view a bit ahead of him
   function resize() {
-    scale = Math.min(innerHeight / H, innerWidth / 560);
+    // fit the world's height, but on a phone held upright fit ~600px of its width instead, so the
+    // name (about 520px) fits across the screen with a little room either side
+    scale = Math.min(innerHeight / H, innerWidth / 600);
     offY = Math.max(0, (innerHeight - H * scale) / 2);
     below.style.height = Math.ceil(offY + 1) + 'px';
   }
   function camTarget() {
-    return me.x + me.w / 2 - (innerWidth / scale) * 0.42 + me.face * 50;
+    return me.x + me.w / 2 - (innerWidth / scale) * CAM_LEAD + me.face * CAM_LOOK;
   }
   addEventListener('resize', resize);
 
