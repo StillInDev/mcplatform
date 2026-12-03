@@ -2002,10 +2002,17 @@
     cell: 210, r: 96, ninjaR: 24,
     // threading a gold ring: a burst of speed (stacking, easing off) and points that grow with a combo
     ringBoost: 0.4, boostMax: 1.0, boostDecay: 0.9, ringBonus: 25, comboMax: 5,
-    acc: 3400, max: 720, drag: 5, follow: 0.15,
-    tiers: [100, 280, 520, 850]          // score needed for launch 2, 3, 4 and 5
+    acc: 3400, max: 720, drag: 5,
+    // the camera: trails after the ninja (eases a share of the way toward him, a beat late), banks into
+    // turns like a body leaning as it falls, and shudders a little with the speed
+    follow: 0.5, followRate: 3, bank: 0.09, shake: 1.6,
+    tiers: [100, 280, 520, 850],         // score needed for launch 2, 3, 4 and 5
+    // loose boulders drifting through the space between the walls: one every `rockGap` of depth
+    // (closer together as it gets harder), sized r × 0.35–2, wandering at up to `rockDrift` px/s
+    rockGap0: 620, rockGapMin: 240, rockSize: [0.35, 2], rockDrift0: 70, rockDrift1: 240
   };
   let fallG = null, warpIn = null, fallCv = null, fctx = null, fdpr = 1;
+  const fallStick = { id: null, x0: 0, y0: 0, dx: 0, dy: 0 }, FALL_STICK = 60;   // touch steering in the fall
   const lerp = (a, b, t) => a + (b - a) * t;
 
   // "more soon." at the end of the hub: touching it starts the warp
@@ -2085,16 +2092,48 @@
       fallCv = mk('canvas', '', document.body); fallCv.id = 'fallgame';
       fctx = fallCv.getContext('2d');
       addEventListener('resize', () => fallG && fallSize());
+      // Touch: the tunnel covers the on-screen buttons, so you steer by dragging. Put a finger down
+      // anywhere and drag: the ninja pushes that way, harder the further you drag (a virtual stick).
+      // A tap on the ✕ in the top-right corner leaves.
+      fallCv.addEventListener('pointerdown', e => {
+        if (!fallG) return;
+        e.preventDefault();
+        if (e.clientX > innerWidth - 64 && e.clientY < 64) { leaveFall(); return; }
+        if (fallStick.id !== null) return;
+        Object.assign(fallStick, { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 });
+        try { fallCv.setPointerCapture(e.pointerId); } catch (er) {}
+      });
+      fallCv.addEventListener('pointermove', e => {
+        if (e.pointerId !== fallStick.id) return;
+        let dx = (e.clientX - fallStick.x0) / FALL_STICK, dy = (e.clientY - fallStick.y0) / FALL_STICK;
+        const len = Math.hypot(dx, dy);
+        if (len > 1) { dx /= len; dy /= len; }
+        fallStick.dx = dx; fallStick.dy = dy;
+      });
+      const stickUp = e => { if (e.pointerId === fallStick.id) fallStick.id = null; };
+      fallCv.addEventListener('pointerup', stickUp);
+      fallCv.addEventListener('pointercancel', stickUp);
     }
-    fallG = { t: 0, dist: 0, x: 0, y: 0, vx: 0, vy: 0, H: 600, waves: [], stars: [], rings: [], gx: 0, gy: 0, crash: null, sy: 1,
-              boost: 0, bonus: 0, combo: 0, ringsHit: 0, pops: [], flashes: [] };
+    fallStick.id = null;
+    fallG = { t: 0, dist: 0, x: 0, y: 0, vx: 0, vy: 0, H: 600, waves: [], stars: [], gx: 0, gy: 0, crash: null, sy: 1,
+              boost: 0, bonus: 0, combo: 0, camx: 0, camy: 0, roll: 0, ringsHit: 0, pops: [], flashes: [] };
     fallSize();
     const G = fallG;
     for (let i = 0; i < 160; i++) G.stars.push({ x: rand(-1.4, 1.4) * FG.W, y: rand(-1.4, 1.4) * G.H, z: rand(60, FG.far), c: Math.random() < 0.3 ? 1 : 0 });
-    for (let i = 0; i < 14; i++) G.rings.push({ z: FG.far * (i + 1) / 14, ph: rand(0, 6.28) });
     for (let z = 2600; z < FG.far; z += FG.spacing0) addWave(z);
+    G.rocks = []; G.rockAt = FG.far;
+    for (let z = 2300; z < FG.far; z += FG.rockGap0) addRock(z);
     fallCv.hidden = false;
     requestAnimationFrame(() => fade.classList.add('off'));
+  }
+  // a loose boulder anywhere across the tunnel, drifting and tumbling; it can be any size
+  function addRock(z) {
+    const G = fallG, H = G.H, f = clamp((G.dist + z - FG.zn) / FG.hardAt, 0, 1);
+    const r = FG.r * rand(FG.rockSize[0], FG.rockSize[1]) * (Math.random() < 0.15 ? 1.4 : 1);   // now and then a real boulder
+    const sp = lerp(FG.rockDrift0, FG.rockDrift1, f), a = rand(0, 6.28);
+    G.rocks.push({ z, r, x: rand(-0.5, 0.5) * FG.W, y: rand(-0.5, 0.5) * H, vx: Math.cos(a) * sp * rand(0.4, 1), vy: Math.sin(a) * sp * rand(0.4, 1),
+                   p: S.projects[Math.floor(Math.random() * S.projects.length)], rot: rand(0, 6.28), spin: rand(-1.6, 1.6),
+                   shape: Array.from({ length: 7 }, () => rand(0.68, 1.18)) });
   }
   function addWave(z) {
     const G = fallG, H = G.H;
@@ -2109,7 +2148,7 @@
     for (let cx = -FG.W / 2 - FG.cell / 2; cx <= FG.W / 2 + FG.cell / 2; cx += FG.cell) {
       for (let cy = -H / 2 - FG.cell / 2; cy <= H / 2 + FG.cell / 2; cy += FG.cell) {
         if (Math.random() > density) continue;
-        const x = cx + rand(-0.3, 0.3) * FG.cell, y = cy + rand(-0.3, 0.3) * FG.cell, r = FG.r * rand(0.75, 1.15);
+        const x = cx + rand(-0.3, 0.3) * FG.cell, y = cy + rand(-0.3, 0.3) * FG.cell, r = FG.r * rand(0.5, 1.5);
         if (Math.hypot(x - G.gx, y - G.gy) < gapR + r * 0.9) continue;   // keep the way through clear
         const p = S.projects[Math.floor(Math.random() * S.projects.length)];
         shards.push({ x, y, r, p, rot: rand(0, 6.28), spin: rand(-0.8, 0.8), shape: Array.from({ length: 6 }, () => rand(0.7, 1.15)) });
@@ -2138,8 +2177,11 @@
     G.pops = G.pops.filter(q => q.t < 0.9); G.flashes = G.flashes.filter(q => q.t < 0.5);
     const f = clamp(G.dist / FG.hardAt, 0, 1), speed = lerp(FG.speed0, FG.speedMax, f) * (1 + G.boost);
     // steering in the plane across the tunnel
-    const dx = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
-    const dy = ((held(['ArrowDown', 'KeyS']) || touch.d) ? 1 : 0) - ((held(['ArrowUp', 'KeyW', 'Space']) || touch.j) ? 1 : 0);
+    // keys give full push; a drag on the screen gives as much push as you drag (up to FALL_STICK px)
+    let dx = ((held(['ArrowRight', 'KeyD']) || touch.r) ? 1 : 0) - ((held(['ArrowLeft', 'KeyA']) || touch.l) ? 1 : 0);
+    let dy = ((held(['ArrowDown', 'KeyS']) || touch.d) ? 1 : 0) - ((held(['ArrowUp', 'KeyW', 'Space']) || touch.j) ? 1 : 0);
+    if (!dx && fallStick.id !== null && Math.abs(fallStick.dx) > 0.12) dx = fallStick.dx;
+    if (!dy && fallStick.id !== null && Math.abs(fallStick.dy) > 0.12) dy = fallStick.dy;
     G.vx = dx ? clamp(G.vx + dx * FG.acc * dt, -FG.max, FG.max) : G.vx * Math.max(0, 1 - FG.drag * dt);
     G.vy = dy ? clamp(G.vy + dy * FG.acc * dt, -FG.max, FG.max) : G.vy * Math.max(0, 1 - FG.drag * dt);
     const bx = FG.W / 2 - 40, by = G.H / 2 - 40;
@@ -2148,7 +2190,6 @@
     const dz = speed * dt;
     G.dist += dz;
     for (const s of G.stars) { s.pz = s.z; s.z -= dz * 1.4; if (s.z < 40) { s.z += FG.far; s.pz = s.z; s.x = rand(-1.4, 1.4) * FG.W; s.y = rand(-1.4, 1.4) * G.H; } }
-    for (const r of G.rings) { r.z -= dz; if (r.z < 40) r.z += FG.far; }
     for (const w of G.waves) {
       const before = w.z;
       w.z -= dz;
@@ -2170,15 +2211,33 @@
       }
     }
     G.waves = G.waves.filter(w => w.z > 40);
+    const bxR = FG.W / 2, byR = G.H / 2;
+    for (const r of G.rocks) {
+      const before = r.z;
+      r.z -= dz; r.rot += r.spin * dt;
+      r.x += r.vx * dt; r.y += r.vy * dt;
+      if (Math.abs(r.x) > bxR) { r.x = Math.sign(r.x) * bxR; r.vx *= -1; }
+      if (Math.abs(r.y) > byR) { r.y = Math.sign(r.y) * byR; r.vy *= -1; }
+      if (!G.crash && before > FG.zn && r.z <= FG.zn && Math.hypot(r.x - G.x, r.y - G.y) < r.r * 0.72 + FG.ninjaR) G.crash = { t: 0, p: r.p, s: r };
+    }
+    G.rocks = G.rocks.filter(r => r.z > 40);
+    G.rockAt -= dz;
+    if (G.rockAt <= FG.far - lerp(FG.rockGap0, FG.rockGapMin, f)) { addRock(FG.far); G.rockAt = FG.far; }
     const last = G.waves[G.waves.length - 1];
     if (!last || last.z < FG.far - lerp(FG.spacing0, FG.spacingMin, f)) addWave((last ? last.z : FG.far) + lerp(FG.spacing0, FG.spacingMin, f));
     G.sy += ((1 + Math.min(0.12, Math.abs(G.vy) / FG.max * 0.12)) - G.sy) * Math.min(1, dt * 10);
+    const ease = Math.min(1, dt * FG.followRate);
+    G.camx += (G.x * FG.follow - G.camx) * ease;
+    G.camy += (G.y * FG.follow - G.camy) * ease;
+    G.roll += (-G.vx / FG.max * FG.bank - G.roll) * Math.min(1, dt * 4);
   }
 
   function drawFall() {
     const G = fallG, c = fctx, sw = innerWidth, sh = innerHeight, base = sw / FG.W;
     c.setTransform(fdpr, 0, 0, fdpr, 0, 0);
-    const camx = G.x * FG.follow, camy = G.y * FG.follow, cx = sw / 2, cy = sh / 2;
+    // speed shudder: a pixel or two of jitter, more as you go faster or boost
+    const f = clamp(G.dist / FG.hardAt, 0, 1), jit = FG.shake * (0.4 + f + G.boost * 1.5);
+    const camx = G.camx, camy = G.camy, cx = sw / 2 + rand(-jit, jit), cy = sh / 2 + rand(-jit, jit);
     const k = (z) => base * FG.zn / z;
     const P2 = (x, y, z) => [cx + (x - camx) * k(z), cy + (y - camy) * k(z)];
     // the deep tunnel: dark at its heart, blue-violet toward the edges
@@ -2186,14 +2245,8 @@
     const bg = c.createRadialGradient(vx, vy, 0, vx, vy, Math.max(sw, sh) * 0.85);
     bg.addColorStop(0, '#04030f'); bg.addColorStop(0.35, '#120d3a'); bg.addColorStop(0.75, '#231a5e'); bg.addColorStop(1, '#2f2a7a');
     c.fillStyle = bg; c.fillRect(0, 0, sw, sh);
-    // swirling rings streaming past
-    const sorted = [...G.rings].sort((a, b) => b.z - a.z);
-    for (const r of sorted) {
-      const [rx, ry] = P2(Math.sin(r.ph + G.t * 0.6) * 40, Math.cos(r.ph + G.t * 0.5) * 30, r.z);
-      const R = FG.W * 0.85 * k(r.z), a = 0.04 + 0.22 * (1 - r.z / FG.far);
-      c.strokeStyle = `rgba(150, 120, 255, ${a.toFixed(3)})`; c.lineWidth = Math.max(1, 26 * k(r.z) / base);
-      c.beginPath(); c.ellipse(rx, ry, R, R * 0.78, r.ph + G.t * 0.15, 0, Math.PI * 2); c.stroke();
-    }
+    // bank into the turn: the whole tunnel rolls around the middle of the screen (the HUD doesn't)
+    c.translate(sw / 2, sh / 2); c.rotate(G.roll); c.translate(-sw / 2, -sh / 2);
     // stars, drawn as short streaks toward you
     for (const s of G.stars) {
       const [x1, y1] = P2(s.x, s.y, s.z), [x0, y0] = P2(s.x, s.y, Math.min(FG.far, s.pz + 120 * (1 + G.boost * 2.5)));
@@ -2202,51 +2255,85 @@
       c.lineWidth = Math.max(0.8, 2.2 * k(s.z) / base);
       c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
     }
-    // walls of shards, far ones first
-    const waves = [...G.waves].sort((a, b) => b.z - a.z);
-    for (const w of waves) {
-      if (w.z < 60) continue;
-      const kk = k(w.z), fadeIn = clamp((FG.far - w.z) / 1500, 0, 1);
-      // the way through: a soft golden ring
-      const [gx, gy] = P2(w.gx, w.gy, w.z);
-      c.strokeStyle = `rgba(255, 205, 110, ${(0.55 * fadeIn).toFixed(3)})`; c.lineWidth = Math.max(1, 7 * kk / base);
-      c.beginPath(); c.arc(gx, gy, w.gapR * kk, 0, Math.PI * 2); c.stroke();
-      c.strokeStyle = `rgba(255, 240, 200, ${(0.25 * fadeIn).toFixed(3)})`; c.lineWidth = Math.max(1, 18 * kk / base);
-      c.beginPath(); c.arc(gx, gy, w.gapR * kk * 0.92, 0, Math.PI * 2); c.stroke();
-      for (const s of w.shards) {
-        const [x, y] = P2(s.x, s.y, w.z), R = s.r * kk;
-        if (x < -R || x > sw + R || y < -R || y > sh + R) continue;
-        c.globalAlpha = fadeIn * (w.z < FG.zn ? clamp(w.z / FG.zn, 0, 1) : 1);
-        c.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const a = s.rot + i * Math.PI / 3, rr = R * s.shape[i];
-          const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr * 0.75;
-          i ? c.lineTo(px, py) : c.moveTo(px, py);
-        }
-        c.closePath();
-        const g = c.createLinearGradient(x - R, y - R, x + R, y + R);
-        g.addColorStop(0, '#e6dcff'); g.addColorStop(0.45, s.p.color); g.addColorStop(1, '#1b1240');
-        c.fillStyle = g; c.fill();
-        c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = Math.max(1, 2.5 * kk / base); c.stroke();
-        if (R > 22) {                              // close enough to read: whose page it leads to
-          c.fillStyle = 'rgba(255,255,255,0.9)'; c.font = `700 ${Math.round(R * 0.42)}px Fraunces, Georgia, serif`;
-          c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s.p.title[0], x, y);
-        }
-        c.globalAlpha = 1;
+    // everything out there, far to near in one pass: the walls of shards with their gold ring, and
+    // the loose boulders drifting between them (so a near boulder covers a far wall and the other way)
+    const rock = (s, z) => {
+      const kk = k(z), [x, y] = P2(s.x, s.y, z), R = s.r * kk;
+      if (x < -R || x > sw + R || y < -R || y > sh + R) return;
+      c.globalAlpha = clamp((FG.far - z) / 1500, 0, 1) * (z < FG.zn ? clamp(z / FG.zn, 0, 1) : 1);
+      const n = s.shape.length;
+      c.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a = s.rot + i * 2 * Math.PI / n, rr = R * s.shape[i];
+        const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr * 0.75;
+        i ? c.lineTo(px, py) : c.moveTo(px, py);
       }
-    }
-    // the ninja, seen from just behind: a squishy dark gumdrop with a red scarf
+      c.closePath();
+      const g = c.createLinearGradient(x - R, y - R, x + R, y + R);
+      g.addColorStop(0, '#e6dcff'); g.addColorStop(0.45, s.p.color); g.addColorStop(1, '#1b1240');
+      c.fillStyle = g; c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = Math.max(1, 2.5 * kk / base); c.stroke();
+      if (R > 22) {                              // close enough to read: whose page it leads to
+        c.fillStyle = 'rgba(255,255,255,0.9)'; c.font = `700 ${Math.round(R * 0.42)}px Fraunces, Georgia, serif`;
+        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s.p.title[0], x, y);
+      }
+      c.globalAlpha = 1;
+    };
+    // the way through each wall: a solid gold ring (a band with a dark rim and a bright edge)
+    const ring = (w) => {
+      const kk = k(w.z), [gx, gy] = P2(w.gx, w.gy, w.z), R = w.gapR * kk, lw = Math.max(2, 16 * kk / base);
+      c.globalAlpha = clamp((FG.far - w.z) / 1500, 0, 1) * (w.z < FG.zn ? clamp(w.z / FG.zn, 0, 1) : 1);
+      c.strokeStyle = '#7a4a12'; c.lineWidth = lw * 1.35; c.beginPath(); c.arc(gx, gy, R, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = '#f0b43c'; c.lineWidth = lw; c.beginPath(); c.arc(gx, gy, R, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = '#ffe9a8'; c.lineWidth = Math.max(1, lw * 0.3); c.beginPath(); c.arc(gx, gy, R - lw * 0.18, Math.PI * 1.05, Math.PI * 1.95); c.stroke();
+      c.globalAlpha = 1;
+    };
+    const things = [];
+    for (const w of G.waves) if (w.z >= 60) { things.push({ z: w.z, d: () => ring(w) }); for (const s of w.shards) things.push({ z: w.z, d: () => rock(s, w.z) }); }
+    for (const r of G.rocks) if (r.z >= 60) things.push({ z: r.z, d: () => rock(r, r.z) });
+    things.sort((a, b) => b.z - a.z);
+    for (const t of things) t.d();
+    // the ninja, diving: seen from just above and behind, lying flat (wide and low, arms and legs out
+    // like a skydiver), banking with his sideways speed, his scarf knotted at the neck and its two
+    // tails streaming out behind him in the wind, rippling, swinging away from the way he's moving
     const [nx, ny] = P2(G.x, G.y, FG.zn), u = base * 1.7;
-    c.save(); c.translate(nx, ny); c.rotate(clamp(G.vx / FG.max, -1, 1) * 0.3);
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff4f2e';
+    const lean = clamp(G.vx / FG.max, -1, 1), climb = clamp(G.vy / FG.max, -1, 1);
+    c.save(); c.translate(nx, ny); c.rotate(lean * 0.35);
     c.scale(1 / Math.sqrt(G.sy), G.sy);
-    const bw = 26 * u, bh = 30 * u;
-    c.fillStyle = '#17140f'; c.strokeStyle = '#f2ede3'; c.lineWidth = 2.5;
-    c.beginPath(); c.roundRect(-bw / 2, -bh / 2, bw, bh, [bw * 0.48, bw * 0.48, bw * 0.3, bw * 0.3]); c.fill(); c.stroke();
-    const hl = c.createRadialGradient(-bw * 0.15, -bh * 0.25, 0, -bw * 0.15, -bh * 0.25, bw * 0.5);
-    hl.addColorStop(0, 'rgba(255,255,255,0.28)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    const bw = 40 * u, bh = 17 * u;
+    // scarf tails first (they're behind him): from the knot at the back of his neck, trailing up the
+    // screen and away from the turn, each a ribbon that ripples along its length
+    for (const [side, len, ph] of [[-1, 58, 0], [1, 46, 1.7]]) {
+      const L2 = len * u * (1 + G.boost * 0.4), w0 = 5.5 * u;
+      const pts = [];
+      for (let i = 0; i <= 10; i++) {
+        const q = i / 10;
+        const wave = Math.sin(G.t * 14 + ph - q * 5) * 6 * u * q;
+        pts.push([side * 4 * u + (-lean * 26 * u * q + side * 7 * u * q) + wave, -bh * 0.2 - q * L2 + climb * 16 * u * q]);
+      }
+      c.beginPath();
+      pts.forEach(([x, y], i) => { const w = w0 * (1 - (i / 10) * 0.55); i ? c.lineTo(x - w, y) : c.moveTo(x - w, y); });
+      for (let i = pts.length - 1; i >= 0; i--) { const w = w0 * (1 - (i / 10) * 0.55); c.lineTo(pts[i][0] + w, pts[i][1]); }
+      c.closePath(); c.fillStyle = accent; c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 1; c.stroke();
+    }
+    // arms and legs spread out: little dark stubs at the four corners
+    c.fillStyle = '#17140f'; c.strokeStyle = '#f2ede3'; c.lineWidth = 2;
+    for (const [sx, sy, a] of [[-1, -1, -0.5], [1, -1, 0.5], [-1, 1, 0.35], [1, 1, -0.35]]) {
+      c.save(); c.translate(sx * bw * 0.42, sy * bh * 0.38); c.rotate(a + Math.sin(G.t * 9 + sx + sy) * 0.08);
+      c.beginPath(); c.roundRect(-5 * u + sx * 5 * u, -3.2 * u, 10 * u, 6.4 * u, 3.2 * u); c.fill(); c.stroke();
+      c.restore();
+    }
+    // the body, flat out: a wide, low capsule with a sheen along the top
+    c.beginPath(); c.roundRect(-bw / 2, -bh / 2, bw, bh, bh / 2); c.fill(); c.stroke();
+    const hl = c.createLinearGradient(0, -bh / 2, 0, bh / 2);
+    hl.addColorStop(0, 'rgba(255,255,255,0.3)'); hl.addColorStop(0.5, 'rgba(255,255,255,0)');
     c.fillStyle = hl; c.fill();
-    c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#ff4f2e';
-    c.fillRect(-bw / 2 - 3, bh * 0.08, bw + 6, bh * 0.15);
+    // the scarf round his neck (the end nearest us) and the knot the tails fly from
+    c.fillStyle = accent;
+    c.fillRect(-bw * 0.12, -bh / 2 - 1, bw * 0.24, bh + 2);
+    c.beginPath(); c.arc(0, -bh * 0.2, 4.5 * u, 0, Math.PI * 2); c.fill();
     c.restore();
     // a gold burst around you for each ring threaded, and the points floating up
     for (const q of G.flashes) {
@@ -2260,6 +2347,7 @@
       c.font = '900 24px Fraunces, Georgia, serif';
       c.fillText(q.text, nx, ny - 60 * u * 0.6 - q.t * 90);
     }
+    c.setTransform(fdpr, 0, 0, fdpr, 0, 0);   // level again for the HUD
     // score, depth, rings, controls, and which colour goes where
     const m = Math.floor(G.dist / 100);
     c.fillStyle = '#f2ede3'; c.textAlign = 'center'; c.textBaseline = 'top';
@@ -2267,7 +2355,21 @@
     c.font = '700 12px "JetBrains Mono", monospace'; c.fillStyle = 'rgba(255,220,140,0.9)';
     c.fillText(m + ' m  ·  ' + G.ringsHit + ' rings' + (G.combo > 1 ? '  ·  combo ×' + G.combo : '') + (G.boost > 0.05 ? '  ·  boost' : ''), sw / 2, 54);
     c.font = '500 12px "JetBrains Mono", monospace'; c.fillStyle = 'rgba(242,237,227,0.7)';
-    c.fillText('← ↑ ↓ →  thread the gold rings for speed and points  ·  a shard sends you to its project  ·  esc to leave', sw / 2, 74);
+    if (TOUCH) {
+      c.fillText('drag anywhere to steer', sw / 2, 74);
+      c.fillText('gold rings: speed  ·  a shard: its project', sw / 2, 92);
+      // the way out on a phone (there's no Esc): a ✕ in the top-right corner
+      c.font = '700 22px "JetBrains Mono", monospace'; c.textAlign = 'right'; c.fillStyle = 'rgba(242,237,227,0.85)';
+      c.fillText('✕', sw - 18, 18);
+      c.font = '500 12px "JetBrains Mono", monospace';   // back to the small type for the colour key below
+      // while steering, a little stick: where your finger went down, and which way you're pushing
+      if (fallStick.id !== null) {
+        c.strokeStyle = 'rgba(242,237,227,0.35)'; c.lineWidth = 2;
+        c.beginPath(); c.arc(fallStick.x0, fallStick.y0, FALL_STICK, 0, Math.PI * 2); c.stroke();
+        c.fillStyle = 'rgba(242,237,227,0.5)';
+        c.beginPath(); c.arc(fallStick.x0 + fallStick.dx * FALL_STICK, fallStick.y0 + fallStick.dy * FALL_STICK, 14, 0, Math.PI * 2); c.fill();
+      }
+    } else c.fillText('← ↑ ↓ →  thread the gold rings for speed and points  ·  a shard sends you to its project  ·  esc to leave', sw / 2, 74);
     c.textAlign = 'left'; c.textBaseline = 'middle';
     S.projects.forEach((p, i) => {
       const y = sh - 22 - i * 20;

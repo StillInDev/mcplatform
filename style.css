@@ -558,7 +558,7 @@ html, body {
 .deco.vortex.active .arms.b { animation-duration: .7s; }
 @media (prefers-reduced-motion: reduce) { .deco.vortex .arms { animation: none; } }
 @keyframes warpspin { to { transform: rotate(360deg); } }
-#fallgame { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 16; display: block; }
+#fallgame { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 16; display: block; touch-action: none; }
 #fallgame[hidden] { display: none; }
 
 /* a flat portal in the floor: a swirling hole seen at an angle, that opens, shoots you out and closes */
