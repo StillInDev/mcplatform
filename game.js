@@ -15,7 +15,8 @@
               sprint: 1.4,      // double-tap a direction on the ground: top speed x this while you hold it
               tapGap: 0.28,     // seconds between the two taps
               // head dive (↓ in mid-air): a short hang, then head-first down and forward, fast
-              plungeHang: 0.07, plungeVy: 1250, plungeMax: 1750, plungeVx: 260, plungeAngle: 135 };
+              plungeHang: 0.07, plungeVy: 1250, plungeMax: 1750, plungeVx: 260, plungeAngle: 135,
+              rollTime: 0.36, rollVx: 380 };   // after a dive's slam: a forward roll this long, starting this fast
 
   const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;   // a phone or tablet
   const world = document.getElementById('world');
@@ -918,7 +919,7 @@
       + '<div class="bod"></div><div class="scarf"></div><div class="eye a"></div><div class="eye b"></div><div class="cap">' + capSVG() + '</div>';
     me.feet = me.el.querySelectorAll('.foot'); me.tail = me.el.querySelector('.tail'); me.runPh = 0;
     me.el.classList.toggle('capped', tech);
-    Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false, plunge: null, plungeRefilled: false, pa: 0, slamT: 0 });
+    Object.assign(me, { x: spawn, y: GROUND - me.h, vx: 0, vy: 0, ground: true, on: null, face: 1, sx: 1, sy: 1, wall: 0, cling: 0, lock: 0, wj: false, plunge: null, plungeRefilled: false, pa: 0, roll: null });
 
     // aim wedge shown while clinging: 0° (flat) to 60° (steep), narrow end at the ninja
     const R = 92, t = P.aimMax * Math.PI / 180;
@@ -995,7 +996,7 @@
     if (racing()) endRace();
     dust(me.x + me.w / 2, me.y + me.h, 9);   // gone from here...
     Object.assign(me, { x: plat.x + plat.w / 2 - me.w / 2, y: plat.y - me.h, vx: 0, vy: 0, ground: true, on: plat,
-                        swing: null, cling: 0, wall: 0, lock: 0, wj: false, sprint: 0, drop: 0, coyote: P.coyote, airJumps: P.airJumps, plunge: null, plungeRefilled: false, pa: 0, slamT: 0 });
+                        swing: null, cling: 0, wall: 0, lock: 0, wj: false, sprint: 0, drop: 0, coyote: P.coyote, airJumps: P.airJumps, plunge: null, plungeRefilled: false, pa: 0, roll: null });
     me.sx = 0.4; me.sy = 1.6;
     dust(me.x + me.w / 2, me.y + me.h, 9);   // ...and here
     me.el.classList.remove('teleport'); void me.el.offsetWidth; me.el.classList.add('teleport');
@@ -1125,6 +1126,11 @@
     me.vy = -120; me.vx = me.face * P.plungeVx; me.sprint = 0; me.drop = 0;
     if (!me.plungeRefilled) { me.plungeRefilled = true; me.airJumps = Math.max(me.airJumps, 1); }
     me.sx = 0.82; me.sy = 1.22; me.svx = me.svy = 0;   // tucks long and thin, like diving into water
+  }
+  function endRoll() {
+    me.roll = null;
+    me.pa = 0;   // the roll went all the way round: he's upright again
+    squishLand(0.35);   // a little bounce as he comes up onto his feet
   }
   function plungeTrail() {
     const d = mk('i', 'dust run', root), sz = 6 + Math.random() * 4;
@@ -1623,6 +1629,16 @@
       me.vx = me.face * P.plungeVx + (dir && dir !== me.face ? dir * 120 : 0);   // committed: only a little steer back
       if (pl.go) { pl.trail = (pl.trail || 0) - dt; if (pl.trail <= 0) { pl.trail = 0.035; plungeTrail(); } }
     }
+    if (me.roll) {
+      const r = me.roll;
+      r.t += dt;
+      // the roll ends when it's done, or if you jump, walk off an edge or bump into something
+      if (r.t >= P.rollTime || !me.ground || me.vy < 0 || (r.t > 0.03 && Math.abs(me.vx) < 40)) endRoll();
+      else {
+        me.vx = r.dir * P.rollVx * (1 - 0.55 * r.t / P.rollTime);
+        r.puff = (r.puff || 0) - dt; if (r.puff <= 0) { r.puff = 0.06; kickDust(0.9); }
+      }
+    }
     me.coyote = me.ground ? P.coyote : me.coyote - dt;
     if (me.ground || clinging) { me.airJumps = P.airJumps; me.plungeRefilled = false; }
     me.buffer -= dt;
@@ -1715,7 +1731,8 @@
     if (slam) {
       squishLand(1);
       dust(me.x + me.w / 2, me.y + me.h, 13);
-      me.slamT = 0.16;   // he lands head-first for a blink, then pops upright
+      // he hits head-first and tucks into a forward roll, carrying the dive's speed along the ground
+      me.roll = { t: 0, dir: me.face }; me.vx = me.face * P.rollVx;
     } else if (me.ground && !wasGround && impact > 200) {
       const k = Math.min(1, (impact - 200) / 900);
       squishLand(k);
@@ -1874,9 +1891,14 @@
       : (me.ground || isClinging) ? lean : clamp(me.vx / P.max, -1, 1) * 8 + portalSpin()) + warpSpin();
     // head dive: tip head-first (a little during the hang, all the way once he shoots down); after a
     // slam he stays head-down for a blink, then swings upright. He turns about his middle.
-    me.slamT = (me.slamT || 0) - dt;
-    const pTarget = me.plunge ? me.face * P.plungeAngle * (me.plunge.go ? 1 : 0.3) : me.slamT > 0 ? (me.pa || 0) : 0;
-    me.pa = (me.pa || 0) + (pTarget - (me.pa || 0)) * Math.min(1, dt * (me.plunge ? 22 : 14));
+    me.el.classList.toggle('rolling', !!me.roll);
+    if (me.roll) {   // rolling: carry on from head-down round to upright, fast then easing out
+      const k = Math.min(1, me.roll.t / P.rollTime), e = 1 - (1 - k) * (1 - k);
+      me.pa = me.roll.dir * (P.plungeAngle + (360 - P.plungeAngle) * e);
+    } else {
+      const pTarget = me.plunge ? me.face * P.plungeAngle * (me.plunge.go ? 1 : 0.3) : 0;
+      me.pa = (me.pa || 0) + (pTarget - (me.pa || 0)) * Math.min(1, dt * (me.plunge ? 22 : 14));
+    }
     const spin = Math.abs(me.pa) > 0.5 ? `translate(0px, ${-me.h / 2}px) rotate(${me.pa.toFixed(1)}deg) translate(0px, ${me.h / 2}px) ` : '';
     me.el.style.transform = `translate(${me.x}px, ${(me.y + bob).toFixed(2)}px) ${spin}rotate(${tilt}deg) scale(${me.face * me.sx}, ${me.sy})`;
 
