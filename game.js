@@ -19,6 +19,9 @@
               rollTime: 0.36, rollVx: 380 };   // after a dive's slam: a forward roll this long, starting this fast
 
   const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;   // a phone or tablet
+  // the visitor asked their device to reduce motion: islands hold still, the tunnel doesn't bank,
+  // shake or swoop in on a crash, and the white flash is gone
+  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const world = document.getElementById('world');
   const below = document.getElementById('below');
   const hudTitle = document.getElementById('hud-title');
@@ -260,7 +263,7 @@
   // Music, sound effects and screen shake, saved in this browser. Music starts off (it's a portfolio,
   // nobody wants a surprise soundtrack); effects and shake start on.
   // Music and effects are volumes, 0 (off) to 8 (full); shake is on or off (it's only in the tunnel).
-  const SET = { music: 0, sfx: 5, shake: false };
+  const SET = { music: 0, sfx: 5, shake: false, muted: false };
   try { Object.assign(SET, JSON.parse(localStorage.getItem('pf-settings') || '{}')); } catch (e) {}
   if (typeof SET.music === 'boolean') SET.music = SET.music ? 5 : 0;   // older saves were on/off
   if (typeof SET.sfx === 'boolean') SET.sfx = SET.sfx ? 5 : 0;
@@ -288,7 +291,7 @@
       return true;
     }
     // one note: a waveform gliding from f to f2, a quick attack, an exponential fade
-    const fxLevel = () => 1.1 * SET.sfx / 8, musicLevel = () => 0.75 * SET.music / 8;
+    const fxLevel = () => SET.muted ? 0 : 1.1 * SET.sfx / 8, musicLevel = () => SET.muted ? 0 : 0.75 * SET.music / 8;
     function tone(f, dur, type, vol, f2, at = 0, bus = fxBus) {
       const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
       o.type = type; o.frequency.setValueAtTime(f, t);
@@ -400,19 +403,40 @@
       }
     }
     return {
-      fx(name, arg, arg2) { if (!SET.sfx || !FX[name] || !ensure()) return; try { FX[name](arg, arg2); } catch (e) {} },
+      fx(name, arg, arg2) { if (!SET.sfx || SET.muted || !FX[name] || !ensure()) return; try { FX[name](arg, arg2); } catch (e) {} },
       music,
-      wake() { if (SET.music) music(true); else if (ctx || SET.sfx) ensure(); },
+      wake() { if (SET.muted) return; if (SET.music) music(true); else if (ctx || SET.sfx) ensure(); },
+      // the tab went out of sight / came back: everything holds still and picks up where it was
+      sleep(on) { if (!ctx) return; if (on) ctx.suspend(); else if (!SET.muted || musicOn) ctx.resume(); },
       // volumes changed (a slider moved): follow them, starting or stopping the music at 0
       levels() {
         if (ctx) {
           fxBus.gain.setTargetAtTime(fxLevel(), ctx.currentTime, 0.05);
           if (musicOn && SET.music) musicBus.gain.setTargetAtTime(musicLevel(), ctx.currentTime, 0.08);
         }
-        music(SET.music > 0);
+        music(SET.music > 0 && !SET.muted);
       },
     };
   })();
+  // Quick mute: M, or the speaker in the top bar. Keeps your music / effects levels, just silences
+  // them; nudging either level (attic slider or text view) unmutes.
+  const muteBtn = document.getElementById('mute-btn');
+  function paintMute() {
+    muteBtn.classList.toggle('off', !!SET.muted);
+    muteBtn.setAttribute('aria-pressed', SET.muted ? 'true' : 'false');
+    muteBtn.title = SET.muted ? 'sound off · M to turn on' : 'sound on · M to mute';
+  }
+  function setMuted(on) {
+    if (!!SET.muted === !!on) return;
+    SET.muted = !!on; saveSet(); SND.levels(); paintMute();
+    if (!on) SND.fx('click');
+  }
+  paintMute();
+  muteBtn.addEventListener('click', e => { e.currentTarget.blur(); setMuted(!SET.muted); });
+  // the tab hidden (switched away, phone locked): sound stops; it carries on when you're back
+  document.addEventListener('visibilitychange', () => SND.sleep(document.hidden));
+  // a little buzz on a phone for the big moments (Android; iPhones ignore it), only with effects on
+  const buzz = (ms) => { if (TOUCH && navigator.vibrate && SET.sfx && !SET.muted) try { navigator.vibrate(ms); } catch (e) {} };
   // the first key or tap anywhere wakes the audio (and the music, if it's switched on)
   const wakeAudio = () => { SND.wake(); removeEventListener('pointerdown', wakeAudio, true); removeEventListener('keydown', wakeAudio, true); };
   addEventListener('pointerdown', wakeAudio, true); addEventListener('keydown', wakeAudio, true);
@@ -447,6 +471,7 @@
   // spring bounces you back up with a jiggle.
   function squishLand(k) {
     SND.fx('land', k, surface() || 'dirt');
+    if (k > 0.6) buzz(Math.round(10 + 20 * k));
     me.sx = 1 + 0.5 * k; me.sy = 1 - 0.42 * k;
     me.svx = 0; me.svy = 0;
     me.landHold = 0.07 * k; me.landX = me.sx; me.landY = me.sy;
@@ -1573,7 +1598,7 @@
       // let go and it settles onto the nearest step
       if (!pushing) { const tgt = sl.x0 + Math.round((sl.x - sl.x0) / sl.step) * sl.step; sl.x += (tgt - sl.x) * Math.min(1, dt * 14); }
       const v = clampN((sl.x - sl.x0) / sl.step);
-      if (v !== SET[sl.key]) { SET[sl.key] = v; saveSet(); SND.levels(); SND.fx('tick'); syncListSettings(); }
+      if (v !== SET[sl.key]) { SET[sl.key] = v; if (SET.muted) setMuted(false); saveSet(); SND.levels(); SND.fx('tick'); syncListSettings(); }
       sl.knob.classList.toggle('pushed', pushing);
       paintSlider(sl);
     }
@@ -1681,6 +1706,7 @@
   }
   function pressJump() {
     if (busy) return;
+    learnStep(0, 1);
     if (me.flop) { if (me.flop.t < 0.25) return; endFlop(); }   // a moment face-down before you can scramble up
     if (me.swing) letGo(true);
     else if (clinging()) wallJump();
@@ -1755,6 +1781,44 @@
     d.style.setProperty('--dx', (-me.face * (6 + Math.random() * 8)).toFixed(1) + 'px');
     d.style.setProperty('--dy', (-(10 + Math.random() * 10)).toFixed(1) + 'px');
     setTimeout(() => d.remove(), 560);
+  }
+
+  // ---------- the control hints fade once you've got the hang of it ----------
+  // Run a bit and jump a few times and the hints in the hub fade away, for good (remembered), so the
+  // home screen is just the name for anyone coming back.
+  const LEARN = { dist: 900, jumps: 3 };
+  const learn = { d: 0, j: 0, done: false };
+  try { learn.done = localStorage.getItem('pf-learned') === '1'; } catch (e) {}
+  if (learn.done) world.classList.add('learned');
+  function learnStep(d, j) {
+    if (learn.done) return;
+    learn.d += d; learn.j += j;
+    if (learn.d >= LEARN.dist && learn.j >= LEARN.jumps) {
+      learn.done = true; world.classList.add('learned');
+      try { localStorage.setItem('pf-learned', '1'); } catch (e) {}
+    }
+  }
+
+  // ---------- the secret's clue ----------
+  // Every so often a quick orange line runs once round "Max" or "Chow", the words the races start
+  // from. Nothing says why. (Not mid-race, not with reduced motion on.)
+  const TRACE = { min: 9, max: 18, pad: 6 };
+  let traceIn = TRACE.min, traceWhich = 0;
+  function traceStep(dt) {
+    if (!L.raceStarts || racing() || busy || RM) return;
+    traceIn -= dt;
+    if (traceIn > 0) return;
+    traceIn = TRACE.min + Math.random() * (TRACE.max - TRACE.min);
+    const w = traceWhich++ % 2 ? L.raceStarts.chow : L.raceStarts.max;
+    // the letters sit in the lower part of the word's box: trace round them, not the line-height
+    const top = Math.round(w.offsetHeight * 0.2), W = w.offsetWidth + TRACE.pad * 2, H = Math.round(w.offsetHeight * 0.74) + TRACE.pad;
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), r = document.createElementNS(NS, 'rect');
+    svg.setAttribute('class', 'trace'); svg.setAttribute('width', W); svg.setAttribute('height', H);
+    svg.style.left = -TRACE.pad + 'px'; svg.style.top = (top - TRACE.pad / 2) + 'px';
+    Object.entries({ x: 1.5, y: 1.5, width: W - 3, height: H - 3, rx: 10, pathLength: 100 }).forEach(([k, v]) => r.setAttribute(k, v));
+    svg.appendChild(r); w.appendChild(svg);
+    svg.addEventListener('animationend', () => svg.remove());
+    setTimeout(() => svg.remove(), 2000);   // in case the animation never runs
   }
 
   // ---------- the races ----------
@@ -1967,7 +2031,7 @@
     const glide = 1 - Math.exp(-dt * 3.2);
     for (const b of L.bobs) {
       b.rx += (b.tx - b.rx) * glide; b.ry += (b.ty - b.ry) * glide;
-      const dy = b.amp * Math.sin(2 * Math.PI * bobT / b.period + b.phase) + b.ry, delta = dy - b.dy;
+      const dy = (RM ? 0 : b.amp * Math.sin(2 * Math.PI * bobT / b.period + b.phase)) + b.ry, delta = dy - b.dy;
       const dx = b.rx, deltaX = dx - b.dx;
       if (Math.abs(delta) < 0.01 && Math.abs(deltaX) < 0.01) continue;
       b.dy = dy; b.dx = dx;
@@ -2080,6 +2144,7 @@
   }
 
   addEventListener('keydown', e => {
+    if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) { setMuted(!SET.muted); return; }
     if (!L) return;   // a key pressed before the first level has loaded
     if (TREE.open && e.code === 'Escape') { treeOpen(false); return; }
     if (fallG) {   // falling: arrows steer, Esc leaves
@@ -2481,6 +2546,7 @@
       squishLand(k);
       dust(me.x + me.w / 2, me.y + me.h, k > 0.6 ? 9 : 5);   // hard landings kick up a wider puff
     }
+    if (me.ground && Math.abs(me.vx) > 70) learnStep(Math.abs(me.vx) * dt, 0);
     // footsteps: one every ~44px of ground covered while running (a sprint just makes them come faster)
     if (me.ground) {
       me.lastSurf = surface();
@@ -2568,6 +2634,7 @@
     if (!paused && walkers.length) updateWalkers(dt);
     if (!paused && monkey) { updateMonkey(dt / 2); updateMonkey(dt / 2); }
     if (!paused && !busy && race) raceStep(dt);
+    if (!paused && !document.hidden) traceStep(dt);
     if (dive) updateDive(dt);
     if (emerge) updateEmerge(dt);
     if (climb && !climb.done) updateClimb(dt);
@@ -2796,7 +2863,7 @@
       mk('span', 'nm', row).textContent = label;
       const r = mk('input', '', row); r.type = 'range'; r.min = 0; r.max = 8; r.step = 1;
       const v = mk('span', 'val', row);
-      r.addEventListener('input', () => { SET[key] = clampN(r.value); saveSet(); SND.levels(); syncListSettings(); syncAtticSettings(); });
+      r.addEventListener('input', () => { SET[key] = clampN(r.value); if (SET.muted) setMuted(false); saveSet(); SND.levels(); syncListSettings(); syncAtticSettings(); });
       listSet[key] = { r, v };
     }
     const row = mk('label', 'list-set', box);
@@ -3078,14 +3145,14 @@
       for (const s of w.shards) s.rot += s.spin * dt;
       if (before > FG.zn && w.z <= FG.zn) {        // the wall reaches the ninja: did he find the gap?
         for (const s of w.shards) {
-          if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s, z: w.z }; SND.fx('hit'); break; }
+          if (Math.hypot(s.x - G.x, s.y - G.y) < s.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: s.p, s, z: w.z }; SND.fx('hit'); buzz([40, 50, 70]); break; }
         }
         // threaded the gold ring? speed burst, points, and the combo climbs; missing it resets the combo
         if (!G.crash && inRing(w, G)) {
           G.combo = Math.min(FG.comboMax, G.combo + 1);
           if (G.combo === FG.comboMax) secret('combo');
           const pts = FG.ringBonus * G.combo;
-          G.bonus += pts; G.ringsHit++; SND.fx('ring', G.combo);
+          G.bonus += pts; G.ringsHit++; SND.fx('ring', G.combo); buzz(15);
           G.boost = Math.min(FG.boostMax, G.boost + FG.ringBoost);
           G.pops.push({ t: 0, text: '+' + pts + (G.combo > 1 ? '  ×' + G.combo : '') });
           G.flashes.push({ t: 0 });
@@ -3100,7 +3167,7 @@
       r.x += r.vx * dt; r.y += r.vy * dt;
       if (Math.abs(r.x) > bxR) { r.x = Math.sign(r.x) * bxR; r.vx *= -1; }
       if (Math.abs(r.y) > byR) { r.y = Math.sign(r.y) * byR; r.vy *= -1; }
-      if (!G.crash && before > FG.zn && r.z <= FG.zn && Math.hypot(r.x - G.x, r.y - G.y) < r.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: r.p, s: r, z: r.z }; SND.fx('hit'); }
+      if (!G.crash && before > FG.zn && r.z <= FG.zn && Math.hypot(r.x - G.x, r.y - G.y) < r.r * 0.72 + FG.ninjaR) { G.crash = { t: 0, p: r.p, s: r, z: r.z }; SND.fx('hit'); buzz([40, 50, 70]); }
     }
     G.rocks = G.rocks.filter(r => r.z > 40);
     G.rockAt -= dz;
@@ -3111,7 +3178,7 @@
     const ease = Math.min(1, dt * FG.followRate);
     G.camx += (G.x * FG.follow - G.camx) * ease;
     G.camy += (G.y * FG.follow - G.camy) * ease;
-    G.roll += (-G.vx / FG.max * FG.bank - G.roll) * Math.min(1, dt * 4);
+    G.roll += ((RM ? 0 : -G.vx / FG.max * FG.bank) - G.roll) * Math.min(1, dt * 4);
     // how fast it feels, 0 (the start) to 1 (top speed on a full boost), eased so the view breathes
     const fast = clamp((speed - FG.speed0) / (FG.speedMax * (1 + FG.boostMax) - FG.speed0), 0, 1);
     G.persp += (fast - G.persp) * Math.min(1, dt * 2.5);
@@ -3121,7 +3188,7 @@
     const G = fallG, c = fctx, sw = innerWidth, sh = innerHeight, base = sw / FG.W * FG.view;
     c.setTransform(fdpr, 0, 0, fdpr, 0, 0);
     // speed shudder: a pixel or two of jitter, more as you go faster or boost
-    const f = clamp(G.dist / FG.hardAt, 0, 1), jit = SET.shake ? FG.shake * (0.4 + f + G.boost * 1.5) : 0;
+    const f = clamp(G.dist / FG.hardAt, 0, 1), jit = SET.shake && !RM ? FG.shake * (0.4 + f + G.boost * 1.5) : 0;
     const camx = G.camx, camy = G.camy, cx = sw / 2 + rand(-jit, jit), cy = sh / 2 + rand(-jit, jit);
     // the camera sits `pull` behind the ninja's depth (negative: it has crept in); the ninja always
     // projects at `base`, so only how fast things grow and shrink with depth changes
@@ -3145,7 +3212,7 @@
       hitX = sw / 2 + (hit.s.x - G.camx) * kz; hitY = sh / 2 + (hit.s.y - G.camy + lft) * kz; hitR = hit.s.r * kz;
       // zoom until the boulder fills about half the screen (more for a small one), at least hitZoom
       const zEnd = clamp(0.5 * Math.min(sw, sh) / Math.max(1, hitR * 2), FG.hitZoom, 7);
-      const zm = 1 + (zEnd - 1) * easeO(hit.t / 0.6);
+      const zm = RM ? 1 : 1 + (zEnd - 1) * easeO(hit.t / 0.6);
       // ease the zoom's centre from the middle of the screen onto the boulder, then scale about it
       const fx = lerp(sw / 2, hitX, easeO(hit.t / 0.6)), fy = lerp(sh / 2, hitY, easeO(hit.t / 0.6));
       c.translate(sw / 2, sh / 2); c.scale(zm, zm); c.translate(-fx, -fy);
@@ -3347,7 +3414,7 @@
       c.fillStyle = p.color; c.fillRect(16, y - 6, 12, 12);
       c.fillStyle = 'rgba(242,237,227,0.8)'; c.fillText(p.title, 34, y);
     });
-    if (G.crash) { c.fillStyle = `rgba(255,255,255,${clamp((G.crash.t - FG.hitFlash) / 0.3, 0, 1)})`; c.fillRect(0, 0, sw, sh); }
+    if (G.crash && !RM) { c.fillStyle = `rgba(255,255,255,${clamp((G.crash.t - FG.hitFlash) / 0.3, 0, 1)})`; c.fillRect(0, 0, sw, sh); }
   }
   const fallScore = (G) => Math.floor(G.dist / 100) + G.bonus;   // metres fallen + ring points
   function leaveFall() {
